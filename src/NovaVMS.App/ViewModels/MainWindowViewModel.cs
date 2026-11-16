@@ -19,6 +19,7 @@ namespace NovaVMS.App.ViewModels;
 public sealed partial class MainWindowViewModel : ViewModelBase
 {
     private static readonly TimeSpan SettingsUploadShutdownTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ConnectionShutdownTimeout = TimeSpan.FromSeconds(10);
 
     private readonly ConfigurationService _configuration;
     private readonly DeviceSyncService _sync;
@@ -130,7 +131,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <summary>
     /// Drains device calls and releases media players while their native surfaces still exist.
     /// </summary>
-    public async Task CompleteShutdownAsync()
+    /// <returns>False when the connections did not close in time and are still being released.</returns>
+    public async Task<bool> CompleteShutdownAsync()
     {
         PrepareShutdown();
 
@@ -139,10 +141,31 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         Ptz.Dispose();
         Live.Dispose();
         Playback.Dispose();
-        await Task.WhenAll(Live.Disposal, Playback.Disposal, Ptz.Disposal, synchronization);
+
+        var connections = Task.WhenAll(Live.Disposal, Playback.Disposal, Ptz.Disposal, synchronization);
+        var released = await WaitForConnectionsAsync(connections);
+
+        // The configuration is saved even when a connection never closes.
         await _configuration.FlushAsync();
         // Send changes still waiting for the automatic upload, without holding the exit on an unreachable database.
         await Task.WhenAny(_settingsSync.FlushAsync(), Task.Delay(SettingsUploadShutdownTimeout));
+
+        return released;
+    }
+
+    private static async Task<bool> WaitForConnectionsAsync(Task connections)
+    {
+        // An unresponsive device or a stuck native stop must not hold the exit forever.
+        var finished = await Task.WhenAny(connections, Task.Delay(ConnectionShutdownTimeout));
+
+        if (finished != connections)
+        {
+            return false;
+        }
+
+        await connections;
+
+        return true;
     }
 
     private void FinishStartup()
