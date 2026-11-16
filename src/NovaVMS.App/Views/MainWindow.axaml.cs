@@ -14,6 +14,11 @@ public partial class MainWindow : Window
 {
     private const double DragThreshold = 6;
 
+    private static readonly TimeSpan ServiceShutdownTimeout = TimeSpan.FromSeconds(10);
+
+    // Above the sum of the single shutdown timeouts; the last resort when a step blocks instead of timing out.
+    private static readonly TimeSpan ShutdownDeadline = TimeSpan.FromSeconds(40);
+
     private Point? _dragStart;
     private ResourceNodeViewModel? _dragNode;
     private GridLength _resourceColumnWidth = new(290);
@@ -66,14 +71,25 @@ public partial class MainWindow : Window
             // the window first would race LibVLC callbacks and native window destruction.
             UnhandledExceptionLogger.IsShuttingDown = true;
 
+            ShutdownWatchdog.Arm(ShutdownDeadline);
+
+            var released = true;
+
             if (DataContext is MainWindowViewModel viewModel)
             {
-                await viewModel.CompleteShutdownAsync();
+                released = await viewModel.CompleteShutdownAsync();
             }
 
-            if (Application.Current is App app)
+            if (released && Application.Current is App app)
             {
-                await app.DisposeServicesAsync();
+                released = await ReleaseServicesAsync(app);
+            }
+
+            if (!released)
+            {
+                // Closing the window now would destroy video surfaces under players that are still stopping,
+                // and disposing the services would wait for the same connections again.
+                ShutdownWatchdog.Terminate("Device connections or video players did not close in time");
             }
         }
         catch (Exception exception)
@@ -143,6 +159,21 @@ public partial class MainWindow : Window
     private static bool IsTreeButton(object? source)
     {
         return (source as Visual)?.FindAncestorOfType<Button>(includeSelf: true) is not null;
+    }
+
+    private static async Task<bool> ReleaseServicesAsync(App app)
+    {
+        var disposal = app.DisposeServicesAsync();
+        var finished = await Task.WhenAny(disposal, Task.Delay(ServiceShutdownTimeout));
+
+        if (finished != disposal)
+        {
+            return false;
+        }
+
+        await disposal;
+
+        return true;
     }
 
     private void OnLivePropertyChanged(object? sender, PropertyChangedEventArgs e)
