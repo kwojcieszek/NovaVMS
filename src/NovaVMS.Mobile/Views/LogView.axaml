@@ -20,7 +20,7 @@
                 Command="{Binding ClearCommand}" />
       </Grid>
 
-      <TextBlock Classes="muted" Text="{Binding Status}" IsVisible="{Binding !!Status}" TextWrapping="Wrap" />
+      <TextBlock Classes="muted" Text="{Binding Status}" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" />
 
       <ItemsControl ItemsSource="{Binding Entries}">
         <ItemsControl.ItemsPanel>
@@ -36,7 +36,7 @@
                         AutomationProperties.Name="{Binding Source}"
                         Command="{Binding ToggleCommand}">
                   <StackPanel Spacing="4">
-                    <TextBlock Classes="muted" FontSize="12" Text="{Binding Time}" IsVisible="{Binding !!Time}" />
+                    <TextBlock Classes="muted" FontSize="12" Text="{Binding Time}" IsVisible="{Binding Time, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                     <TextBlock FontWeight="SemiBold" Text="{Binding Source}" TextWrapping="Wrap" />
                     <TextBlock Classes="muted" Text="{Binding Summary}" IsVisible="{Binding HasSummary}" TextWrapping="Wrap" MaxLines="3" />
                   </StackPanel>
