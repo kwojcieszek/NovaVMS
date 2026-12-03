@@ -408,6 +408,8 @@
   "Sync_CheckInterval": "Sprawdzaj co (minuty)",
   "Sync_AutoUpload": "Wysyłaj ustawienia automatycznie po każdej zmianie",
   "Sync_RetainedVersions": "Liczba przechowywanych wersji",
+  "Sync_RetainedVersionsHint": "Ustawienie zapisywane w bazie danych i wspólne dla wszystkich komputerów. Jest odczytywane po połączeniu z bazą.",
+  "Sync_RetainedVersionsSaved": "Zapisano w bazie liczbę przechowywanych wersji: {0}.",
   "Sync_SaveConnect": "Zapisz i połącz",
   "Sync_UploadNow": "Wyślij ustawienia",
   "Sync_CheckNow": "Sprawdź teraz",

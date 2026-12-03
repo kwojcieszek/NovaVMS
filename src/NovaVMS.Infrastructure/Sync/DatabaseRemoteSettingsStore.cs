@@ -26,6 +26,7 @@ internal sealed class DatabaseRemoteSettingsStore : IRemoteSettingsStore
     private const string SaltKey = "kdf_salt";
     private const string IterationsKey = "kdf_iterations";
     private const string KeyCheckKey = "key_check";
+    private const string RetainedVersionsKey = "retained_versions";
 
     private readonly ISqlDialect _dialect;
     private readonly SettingsSyncOptions _options;
@@ -80,10 +81,9 @@ internal sealed class DatabaseRemoteSettingsStore : IRemoteSettingsStore
         }, cancellationToken);
     }
 
-    public Task<SettingsUploadResult> UploadAsync(AppConfiguration configuration, Guid instanceId, int retainedVersions, CancellationToken cancellationToken = default)
+    public Task<SettingsUploadResult> UploadAsync(AppConfiguration configuration, Guid instanceId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-        ArgumentOutOfRangeException.ThrowIfLessThan(retainedVersions, 1);
 
         return RunAsync(async connection =>
         {
@@ -127,6 +127,7 @@ internal sealed class DatabaseRemoteSettingsStore : IRemoteSettingsStore
                 AddParameter(insert, "@payload", payload);
 
                 var id = Convert.ToInt64(await insert.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false), CultureInfo.InvariantCulture);
+                var retainedVersions = await ReadRetainedVersionsAsync(connection, cancellationToken).ConfigureAwait(false);
 
                 await DeleteOldVersionsAsync(connection, retainedVersions, cancellationToken).ConfigureAwait(false);
 
@@ -139,6 +140,34 @@ internal sealed class DatabaseRemoteSettingsStore : IRemoteSettingsStore
             {
                 CryptographicOperations.ZeroMemory(json.GetBuffer());
             }
+        }, cancellationToken);
+    }
+
+    public Task<int> GetRetainedVersionsAsync(CancellationToken cancellationToken = default)
+    {
+        return RunAsync(async connection =>
+        {
+            await EnsureCipherAsync(connection, cancellationToken).ConfigureAwait(false);
+
+            return await ReadRetainedVersionsAsync(connection, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken);
+    }
+
+    public Task SetRetainedVersionsAsync(int retainedVersions, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(retainedVersions, SettingsVersionRetention.Minimum);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(retainedVersions, SettingsVersionRetention.Maximum);
+
+        return RunAsync(async connection =>
+        {
+            await EnsureCipherAsync(connection, cancellationToken).ConfigureAwait(false);
+
+            var value = retainedVersions.ToString(CultureInfo.InvariantCulture);
+
+            await UpsertMetaAsync(connection, RetainedVersionsKey, value, cancellationToken).ConfigureAwait(false);
+            await DeleteOldVersionsAsync(connection, retainedVersions, cancellationToken).ConfigureAwait(false);
+
+            return true;
         }, cancellationToken);
     }
 
@@ -200,6 +229,25 @@ internal sealed class DatabaseRemoteSettingsStore : IRemoteSettingsStore
             + " ORDER BY id DESC LIMIT 1 OFFSET " + (retainedVersions - 1).ToString(CultureInfo.InvariantCulture) + ") AS boundary)";
 
         await ExecuteAsync(connection, sql, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Number of versions kept in the database; the default when the stored value is missing or invalid.
+    /// </summary>
+    private static async Task<int> ReadRetainedVersionsAsync(DbConnection connection, CancellationToken cancellationToken)
+    {
+        await using var command = CreateCommand(connection, "SELECT meta_value FROM " + SettingsTables.Meta + " WHERE meta_key = @key");
+
+        AddParameter(command, "@key", RetainedVersionsKey);
+
+        var value = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) as string;
+
+        if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var retainedVersions))
+        {
+            return SettingsVersionRetention.Default;
+        }
+
+        return SettingsVersionRetention.Clamp(retainedVersions);
     }
 
     private static async Task<Dictionary<string, string>> ReadMetaAsync(DbConnection connection, CancellationToken cancellationToken)
@@ -353,6 +401,7 @@ internal sealed class DatabaseRemoteSettingsStore : IRemoteSettingsStore
         await InsertMetaIfMissingAsync(connection, SchemaVersionKey, SchemaVersion, cancellationToken).ConfigureAwait(false);
         await InsertMetaIfMissingAsync(connection, SaltKey, Convert.ToBase64String(RandomNumberGenerator.GetBytes(SaltLength)), cancellationToken).ConfigureAwait(false);
         await InsertMetaIfMissingAsync(connection, IterationsKey, KdfIterations.ToString(CultureInfo.InvariantCulture), cancellationToken).ConfigureAwait(false);
+        await InsertMetaIfMissingAsync(connection, RetainedVersionsKey, SettingsVersionRetention.Default.ToString(CultureInfo.InvariantCulture), cancellationToken).ConfigureAwait(false);
 
         var meta = await ReadMetaAsync(connection, cancellationToken).ConfigureAwait(false);
 
@@ -430,6 +479,16 @@ internal sealed class DatabaseRemoteSettingsStore : IRemoteSettingsStore
 
         AddParameter(command, "@key", key);
         AddParameter(command, "@value", value);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task UpsertMetaAsync(DbConnection connection, string key, string value, CancellationToken cancellationToken)
+    {
+        await using var command = CreateCommand(connection, _dialect.UpsertMeta);
+
+        AddParameter(command, "@key", key);
+        AddParameter(command, "@value", value);
+
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 }

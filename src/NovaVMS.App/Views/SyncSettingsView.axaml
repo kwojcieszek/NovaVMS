@@ -71,8 +71,10 @@
           <NumericUpDown Value="{Binding RetainedVersions}"
                          Minimum="{Binding MinimumRetainedVersions}"
                          Maximum="{Binding MaximumRetainedVersions}"
+                         IsEnabled="{Binding IsRetainedVersionsLoaded}"
                          Increment="1"
                          FormatString="0" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="{l:Tr Sync_RetainedVersionsHint}" />
         </StackPanel>
 
         <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,12,0,0">

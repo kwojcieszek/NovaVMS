@@ -18,6 +18,11 @@ internal interface ISqlDialect
     string InsertMetaIfMissing { get; }
 
     /// <summary>
+    /// Inserts @key / @value or replaces the value of an existing key.
+    /// </summary>
+    string UpsertMeta { get; }
+
+    /// <summary>
     /// Inserts a version and returns its generated identifier.
     /// </summary>
     string InsertVersion { get; }

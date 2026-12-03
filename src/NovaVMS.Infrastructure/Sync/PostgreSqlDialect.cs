@@ -26,6 +26,10 @@ internal sealed class PostgreSqlDialect : ISqlDialect
     public string InsertMetaIfMissing =>
         "INSERT INTO " + SettingsTables.Meta + " (meta_key, meta_value) VALUES (@key, @value) ON CONFLICT (meta_key) DO NOTHING";
 
+    public string UpsertMeta =>
+        "INSERT INTO " + SettingsTables.Meta + " (meta_key, meta_value) VALUES (@key, @value) "
+        + "ON CONFLICT (meta_key) DO UPDATE SET meta_value = EXCLUDED.meta_value";
+
     public string InsertVersion => SettingsTables.InsertVersionValues + " RETURNING id";
 
     public DbConnection CreateConnection(SettingsSyncOptions options)

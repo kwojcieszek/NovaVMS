@@ -17,8 +17,6 @@ public sealed partial class SettingsSyncService : ObservableObject, IDisposable
 {
     public const int MinCheckIntervalMinutes = 1;
     public const int MaxCheckIntervalMinutes = 1440;
-    public const int MinRetainedVersions = 1;
-    public const int MaxRetainedVersions = 1000;
 
     private static readonly TimeSpan UploadDelay = TimeSpan.FromSeconds(5);
 
@@ -133,7 +131,6 @@ public sealed partial class SettingsSyncService : ObservableObject, IDisposable
             updated.InstanceId = _options.InstanceId;
             updated.LastKnownVersionId = updated.HasSameTarget(_options) ? _options.LastKnownVersionId : 0;
             updated.CheckIntervalMinutes = Math.Clamp(updated.CheckIntervalMinutes, MinCheckIntervalMinutes, MaxCheckIntervalMinutes);
-            updated.RetainedVersions = Math.Clamp(updated.RetainedVersions, MinRetainedVersions, MaxRetainedVersions);
 
             await _optionsStore.SaveAsync(updated);
 
@@ -252,6 +249,31 @@ public sealed partial class SettingsSyncService : ObservableObject, IDisposable
     }
 
     /// <summary>
+    /// Reads the number of versions kept in the database; null when the database cannot be reached.
+    /// </summary>
+    public Task<int?> GetRetainedVersionsAsync()
+    {
+        return QueryAsync<int?>(async store => await store.GetRetainedVersionsAsync());
+    }
+
+    /// <summary>
+    /// Stores the number of versions kept in the database for every installation and deletes older versions.
+    /// </summary>
+    public Task<bool> SaveRetainedVersionsAsync(int retainedVersions)
+    {
+        var count = SettingsVersionRetention.Clamp(retainedVersions);
+
+        return RunAsync(async store =>
+        {
+            await store.SetRetainedVersionsAsync(count);
+
+            StatusText = Localizer.Format("Sync_RetainedVersionsSaved", count);
+
+            VersionsChanged?.Invoke(this, EventArgs.Empty);
+        });
+    }
+
+    /// <summary>
     /// Replaces the configuration with the given version. With automatic sending an archived version
     /// is sent again as the newest one, so other installations receive it too.
     /// </summary>
@@ -338,7 +360,7 @@ public sealed partial class SettingsSyncService : ObservableObject, IDisposable
         _uploadTimer.Stop();
 
         var changeCount = _localChangeCount;
-        var result = await store.UploadAsync(_configuration.Current.CreateSnapshot(), _options.InstanceId, _options.RetainedVersions);
+        var result = await store.UploadAsync(_configuration.Current.CreateSnapshot(), _options.InstanceId);
 
         if (changeCount == _localChangeCount)
         {

@@ -36,9 +36,9 @@ public sealed class DatabaseRemoteSettingsStoreTests
         Assert.Null(await store.GetLatestAsync());
 
         var configuration = Configuration("first", "unique-password-marker");
-        var first = await store.UploadAsync(configuration, instanceId, 10);
-        var unchanged = await store.UploadAsync(configuration, instanceId, 10);
-        var second = await store.UploadAsync(Configuration("second", "other-password"), instanceId, 10);
+        var first = await store.UploadAsync(configuration, instanceId);
+        var unchanged = await store.UploadAsync(configuration, instanceId);
+        var second = await store.UploadAsync(Configuration("second", "other-password"), instanceId);
 
         Assert.True(first.Created);
         Assert.False(unchanged.Created);
@@ -74,16 +74,29 @@ public sealed class DatabaseRemoteSettingsStoreTests
 
         using var store = Create(options);
 
+        Assert.Equal(SettingsVersionRetention.Default, await store.GetRetainedVersionsAsync());
+
         for (var index = 0; index < 5; index++)
         {
-            await store.UploadAsync(Configuration("camera " + index, "password"), Guid.NewGuid(), 3);
+            await store.UploadAsync(Configuration("camera " + index, "password"), Guid.NewGuid());
         }
+
+        await store.SetRetainedVersionsAsync(4);
+
+        Assert.Equal(4, (await store.ListAsync()).Count);
+
+        await store.SetRetainedVersionsAsync(3);
+        await store.UploadAsync(Configuration("camera 5", "password"), Guid.NewGuid());
 
         var versions = await store.ListAsync();
 
         Assert.Equal(3, versions.Count);
-        Assert.Equal("camera 4", Assert.Single((await store.DownloadAsync(versions[0].Id)).Devices).Name);
-        Assert.Equal("camera 2", Assert.Single((await store.DownloadAsync(versions[2].Id)).Devices).Name);
+        Assert.Equal("camera 5", Assert.Single((await store.DownloadAsync(versions[0].Id)).Devices).Name);
+        Assert.Equal("camera 3", Assert.Single((await store.DownloadAsync(versions[2].Id)).Devices).Name);
+
+        using var other = Create(options);
+
+        Assert.Equal(3, await other.GetRetainedVersionsAsync());
     }
 
     [Theory]
@@ -99,7 +112,7 @@ public sealed class DatabaseRemoteSettingsStoreTests
 
         using (var store = Create(options))
         {
-            await store.UploadAsync(Configuration("camera", "password"), Guid.NewGuid(), 10);
+            await store.UploadAsync(Configuration("camera", "password"), Guid.NewGuid());
         }
 
         var wrong = options.Copy();

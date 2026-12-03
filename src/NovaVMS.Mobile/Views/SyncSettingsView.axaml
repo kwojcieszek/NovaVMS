@@ -62,7 +62,8 @@
           <CheckBox Content="{l:Tr Sync_AutoUpload}" IsChecked="{Binding AutoUpload}" />
           <TextBlock Classes="label" Text="{l:Tr Sync_RetainedVersions}" />
           <NumericUpDown Value="{Binding RetainedVersions}" Minimum="{Binding MinimumRetainedVersions}" Maximum="{Binding MaximumRetainedVersions}"
-                         Increment="1" FormatString="0" />
+                         Increment="1" FormatString="0" IsEnabled="{Binding IsRetainedVersionsLoaded}" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="{l:Tr Sync_RetainedVersionsHint}" />
         </StackPanel>
       </Border>
 

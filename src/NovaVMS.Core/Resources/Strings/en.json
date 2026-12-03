@@ -408,6 +408,8 @@
   "Sync_CheckInterval": "Check every (minutes)",
   "Sync_AutoUpload": "Send settings automatically after every change",
   "Sync_RetainedVersions": "Number of versions to keep",
+  "Sync_RetainedVersionsHint": "Stored in the database and shared by all computers. It is read after connecting to the database.",
+  "Sync_RetainedVersionsSaved": "Saved the number of versions to keep in the database: {0}.",
   "Sync_SaveConnect": "Save and connect",
   "Sync_UploadNow": "Send settings",
   "Sync_CheckNow": "Check now",
