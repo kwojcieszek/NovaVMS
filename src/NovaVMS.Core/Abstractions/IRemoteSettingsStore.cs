@@ -21,9 +21,19 @@ public interface IRemoteSettingsStore : IDisposable
 
     /// <summary>
     /// Stores the configuration as a new version unless it equals the newest one, then deletes versions
-    /// beyond <paramref name="retainedVersions"/>.
+    /// beyond the number kept in the database.
     /// </summary>
-    Task<SettingsUploadResult> UploadAsync(AppConfiguration configuration, Guid instanceId, int retainedVersions, CancellationToken cancellationToken = default);
+    Task<SettingsUploadResult> UploadAsync(AppConfiguration configuration, Guid instanceId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Number of most recent versions kept in the database.
+    /// </summary>
+    Task<int> GetRetainedVersionsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Changes the number of versions kept in the database and deletes versions beyond it.
+    /// </summary>
+    Task SetRetainedVersionsAsync(int retainedVersions, CancellationToken cancellationToken = default);
 
     Task<AppConfiguration> DownloadAsync(long versionId, CancellationToken cancellationToken = default);
 }

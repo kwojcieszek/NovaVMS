@@ -17,6 +17,10 @@ public sealed partial class SyncSettingsForm : ObservableObject, IDisposable
 {
     private readonly SettingsSyncService _sync;
     private readonly Func<string, string, Task<bool>> _confirm;
+
+    // Value last read from or written to the database; the field is sent only after the user changes it.
+    private int? _storedRetainedVersions;
+
     private bool _isDisposed;
 
     [ObservableProperty]
@@ -55,8 +59,12 @@ public sealed partial class SyncSettingsForm : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _autoUpload;
 
+    /// <summary>Kept in the database; known only after connecting.</summary>
     [ObservableProperty]
     private decimal? _retainedVersions;
+
+    [ObservableProperty]
+    private bool _isRetainedVersionsLoaded;
 
     /// <summary>Row chosen in the desktop table; the phone applies a version with the button of its row.</summary>
     [ObservableProperty]
@@ -76,9 +84,9 @@ public sealed partial class SyncSettingsForm : ObservableObject, IDisposable
 
     public decimal MaximumCheckInterval => SettingsSyncService.MaxCheckIntervalMinutes;
 
-    public decimal MinimumRetainedVersions => SettingsSyncService.MinRetainedVersions;
+    public decimal MinimumRetainedVersions => SettingsVersionRetention.Minimum;
 
-    public decimal MaximumRetainedVersions => SettingsSyncService.MaxRetainedVersions;
+    public decimal MaximumRetainedVersions => SettingsVersionRetention.Maximum;
 
     /// <param name="sync">Synchronization service of the application.</param>
     /// <param name="confirm">Asks the user a question (title, message); true when accepted.</param>
@@ -100,7 +108,6 @@ public sealed partial class SyncSettingsForm : ObservableObject, IDisposable
         _autoCheck = options.AutoCheck;
         _checkIntervalMinutes = options.CheckIntervalMinutes;
         _autoUpload = options.AutoUpload;
-        _retainedVersions = options.RetainedVersions;
         _statusText = sync.StatusText;
 
         _sync.PropertyChanged += OnSyncPropertyChanged;
@@ -108,7 +115,7 @@ public sealed partial class SyncSettingsForm : ObservableObject, IDisposable
 
         if (_sync.IsActive)
         {
-            _ = RefreshAsync();
+            _ = LoadAsync();
         }
     }
 
@@ -175,6 +182,8 @@ public sealed partial class SyncSettingsForm : ObservableObject, IDisposable
         {
             return;
         }
+
+        await SaveOrLoadRetainedVersionsAsync();
 
         if (latest is null)
         {
@@ -257,6 +266,47 @@ public sealed partial class SyncSettingsForm : ObservableObject, IDisposable
         }
     }
 
+    private async Task LoadAsync()
+    {
+        await LoadRetainedVersionsAsync();
+        await RefreshAsync();
+    }
+
+    private async Task LoadRetainedVersionsAsync()
+    {
+        var stored = await _sync.GetRetainedVersionsAsync();
+
+        if (_isDisposed || stored is null)
+        {
+            return;
+        }
+
+        _storedRetainedVersions = stored;
+        RetainedVersions = stored;
+        IsRetainedVersionsLoaded = true;
+    }
+
+    /// <summary>
+    /// Writes the number of kept versions when the user changed it, otherwise shows the value stored in the database.
+    /// </summary>
+    private async Task SaveOrLoadRetainedVersionsAsync()
+    {
+        int? requested = RetainedVersions is { } value ? SettingsVersionRetention.Clamp((int)value) : null;
+
+        if (requested is null || _storedRetainedVersions is null || requested == _storedRetainedVersions)
+        {
+            await LoadRetainedVersionsAsync();
+
+            return;
+        }
+
+        if (await _sync.SaveRetainedVersionsAsync(requested.Value))
+        {
+            _storedRetainedVersions = requested;
+            RetainedVersions = requested;
+        }
+    }
+
     private bool CanApplyVersion()
     {
         return SelectedVersion is not null;
@@ -277,7 +327,6 @@ public sealed partial class SyncSettingsForm : ObservableObject, IDisposable
         options.AutoCheck = AutoCheck;
         options.CheckIntervalMinutes = (int)(CheckIntervalMinutes ?? SettingsSyncOptions.DefaultCheckIntervalMinutes);
         options.AutoUpload = AutoUpload;
-        options.RetainedVersions = (int)(RetainedVersions ?? SettingsSyncOptions.DefaultRetainedVersions);
 
         return options;
     }

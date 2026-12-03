@@ -6,7 +6,6 @@ namespace NovaVMS.Core.Models;
 public sealed class SettingsSyncOptions
 {
     public const int DefaultCheckIntervalMinutes = 30;
-    public const int DefaultRetainedVersions = 20;
     public const int DefaultPostgreSqlPort = 5432;
     public const int DefaultMySqlPort = 3306;
 
@@ -40,11 +39,6 @@ public sealed class SettingsSyncOptions
     /// Sends the settings to the database after every local change.
     /// </summary>
     public bool AutoUpload { get; set; }
-
-    /// <summary>
-    /// Number of most recent versions kept in the database; older ones are deleted.
-    /// </summary>
-    public int RetainedVersions { get; set; } = DefaultRetainedVersions;
 
     /// <summary>
     /// Identifies this installation, so versions sent from here are not applied back.

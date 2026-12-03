@@ -28,6 +28,10 @@ internal sealed class MySqlDialect : ISqlDialect
     public string InsertMetaIfMissing =>
         "INSERT IGNORE INTO " + SettingsTables.Meta + " (meta_key, meta_value) VALUES (@key, @value)";
 
+    public string UpsertMeta =>
+        "INSERT INTO " + SettingsTables.Meta + " (meta_key, meta_value) VALUES (@key, @value) "
+        + "ON DUPLICATE KEY UPDATE meta_value = VALUES(meta_value)";
+
     public string InsertVersion => SettingsTables.InsertVersionValues + "; SELECT LAST_INSERT_ID()";
 
     public DbConnection CreateConnection(SettingsSyncOptions options)

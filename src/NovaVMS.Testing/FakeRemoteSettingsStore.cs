@@ -10,6 +10,8 @@ public sealed class FakeRemoteSettingsStore : IRemoteSettingsStore, IRemoteSetti
 {
     private readonly List<(SettingsVersionInfo Info, AppConfiguration Configuration)> _versions = new();
 
+    public int RetainedVersions { get; private set; } = SettingsVersionRetention.Default;
+
     public int Count => _versions.Count;
 
     public IRemoteSettingsStore Create(SettingsSyncOptions options)
@@ -41,9 +43,21 @@ public sealed class FakeRemoteSettingsStore : IRemoteSettingsStore, IRemoteSetti
         return Task.FromResult<IReadOnlyList<SettingsVersionInfo>>(_versions.Select(version => version.Info).Reverse().ToList());
     }
 
-    public Task<SettingsUploadResult> UploadAsync(AppConfiguration configuration, Guid instanceId, int retainedVersions, CancellationToken cancellationToken = default)
+    public Task<SettingsUploadResult> UploadAsync(AppConfiguration configuration, Guid instanceId, CancellationToken cancellationToken = default)
     {
         return Task.FromResult(new SettingsUploadResult(Add(configuration, instanceId, Environment.MachineName), true));
+    }
+
+    public Task<int> GetRetainedVersionsAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(RetainedVersions);
+    }
+
+    public Task SetRetainedVersionsAsync(int retainedVersions, CancellationToken cancellationToken = default)
+    {
+        RetainedVersions = retainedVersions;
+
+        return Task.CompletedTask;
     }
 
     public Task<AppConfiguration> DownloadAsync(long versionId, CancellationToken cancellationToken = default)

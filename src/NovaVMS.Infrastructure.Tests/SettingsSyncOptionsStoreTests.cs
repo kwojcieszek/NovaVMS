@@ -18,7 +18,6 @@ public sealed class SettingsSyncOptionsStoreTests : IDisposable
         Assert.False(options.Enabled);
         Assert.NotEqual(Guid.Empty, options.InstanceId);
         Assert.Equal(SettingsSyncOptions.DefaultCheckIntervalMinutes, options.CheckIntervalMinutes);
-        Assert.Equal(SettingsSyncOptions.DefaultRetainedVersions, options.RetainedVersions);
     }
 
     [Fact]
@@ -40,7 +39,6 @@ public sealed class SettingsSyncOptionsStoreTests : IDisposable
             EncryptionPassword = "unique-encryption-password-marker",
             AutoUpload = true,
             CheckIntervalMinutes = 15,
-            RetainedVersions = 7,
             LastKnownVersionId = 42
         };
 
@@ -59,7 +57,6 @@ public sealed class SettingsSyncOptionsStoreTests : IDisposable
         Assert.Equal("unique-encryption-password-marker", restored.EncryptionPassword);
         Assert.True(restored.AutoUpload);
         Assert.Equal(15, restored.CheckIntervalMinutes);
-        Assert.Equal(7, restored.RetainedVersions);
         Assert.Equal(42, restored.LastKnownVersionId);
     }
 

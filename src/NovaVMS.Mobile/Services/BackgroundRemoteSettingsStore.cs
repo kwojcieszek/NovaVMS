@@ -45,9 +45,19 @@ public sealed class BackgroundRemoteSettingsStoreFactory : IRemoteSettingsStoreF
             return Task.Run(() => _store.ListAsync(cancellationToken), cancellationToken);
         }
 
-        public Task<SettingsUploadResult> UploadAsync(AppConfiguration configuration, Guid instanceId, int retainedVersions, CancellationToken cancellationToken = default)
+        public Task<SettingsUploadResult> UploadAsync(AppConfiguration configuration, Guid instanceId, CancellationToken cancellationToken = default)
         {
-            return Task.Run(() => _store.UploadAsync(configuration, instanceId, retainedVersions, cancellationToken), cancellationToken);
+            return Task.Run(() => _store.UploadAsync(configuration, instanceId, cancellationToken), cancellationToken);
+        }
+
+        public Task<int> GetRetainedVersionsAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.Run(() => _store.GetRetainedVersionsAsync(cancellationToken), cancellationToken);
+        }
+
+        public Task SetRetainedVersionsAsync(int retainedVersions, CancellationToken cancellationToken = default)
+        {
+            return Task.Run(() => _store.SetRetainedVersionsAsync(retainedVersions, cancellationToken), cancellationToken);
         }
 
         public Task<AppConfiguration> DownloadAsync(long versionId, CancellationToken cancellationToken = default)
