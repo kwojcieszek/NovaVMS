@@ -17,8 +17,8 @@
     <StackPanel Orientation="Horizontal" Spacing="10">
       <Image Source="/Assets/novavms.png" Width="32" Height="32" />
       <StackPanel VerticalAlignment="Center">
-        <TextBlock x:Name="TitleText" FontSize="15" FontWeight="SemiBold" />
-        <TextBlock Classes="muted" FontSize="11" Text="{x:Static models:ApplicationVersion.DisplayName}" />
+        <TextBlock x:Name="TitleText" FontSize="{DynamicResource NovaFontSizeTitle}" FontWeight="SemiBold" />
+        <TextBlock Classes="muted" FontSize="{DynamicResource NovaFontSizeCaption}" Text="{x:Static models:ApplicationVersion.DisplayName}" />
       </StackPanel>
     </StackPanel>
     <TextBlock x:Name="MessageText" Classes="muted" TextWrapping="Wrap" />

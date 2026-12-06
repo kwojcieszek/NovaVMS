@@ -41,7 +41,7 @@
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <mi:MaterialIcon Kind="Cctv" Width="18" Height="18" />
           <TextBlock Text="{Binding CameraName}"
-                     FontSize="15" FontWeight="SemiBold"
+                     FontSize="{DynamicResource NovaFontSizeTitle}" FontWeight="SemiBold"
                      VerticalAlignment="Center"
                      TextTrimming="CharacterEllipsis" />
         </StackPanel>
@@ -85,13 +85,13 @@
             </ComboBox>
             <Button Command="{Binding NormalSpeedCommand}" Content="▶ 1×" ToolTip.Tip="{l:Tr Playback_NormalSpeed}" />
             <TextBlock Text="{Binding CurrentTimeText}"
-                       FontSize="16" FontWeight="SemiBold"
+                       FontSize="{DynamicResource NovaFontSizeSubheading}" FontWeight="SemiBold"
                        VerticalAlignment="Center"
                        Margin="12,0" />
           </StackPanel>
         </DockPanel>
         <TextBlock Classes="muted"
-                   FontSize="11"
+                   FontSize="{DynamicResource NovaFontSizeCaption}"
                    Text="{l:Tr Playback_TimelineHint}" />
       </StackPanel>
     </Border>
@@ -137,13 +137,13 @@
             <TextBox Text="{Binding ExportRange.ToText}" Width="105" Watermark="HH:mm:ss" />
           </StackPanel>
           <Button Command="{Binding MarkExportEndCommand}" Content="{l:Tr Playback_MarkTo}" />
-          <TextBlock Classes="muted" Text="{l:Tr Playback_ExportHint}" TextWrapping="Wrap" FontSize="11" />
+          <TextBlock Classes="muted" Text="{l:Tr Playback_ExportHint}" TextWrapping="Wrap" FontSize="{DynamicResource NovaFontSizeCaption}" />
           <Button Classes="accent" Command="{Binding ExportCommand}">
             <mi:MaterialIconText Kind="Download" Text="{l:Tr Playback_ExportMp4}" />
           </Button>
           <ProgressBar Minimum="0" Maximum="100" Value="{Binding ExportProgress}" IsVisible="{Binding IsExporting}" />
           <Button Command="{Binding CancelExportCommand}" IsVisible="{Binding IsExporting}" Content="{l:Tr Playback_CancelExport}" />
-          <TextBlock Text="{Binding ExportStatus}" TextWrapping="Wrap" FontSize="11" />
+          <TextBlock Text="{Binding ExportStatus}" TextWrapping="Wrap" FontSize="{DynamicResource NovaFontSizeCaption}" />
         </StackPanel>
       </DockPanel>
     </Border>

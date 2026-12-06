@@ -22,7 +22,7 @@
       </Grid>
       <DockPanel>
         <TextBlock DockPanel.Dock="Bottom" Text="{Binding Playback.StatusText}" Classes="muted"
-                   FontSize="11" TextTrimming="CharacterEllipsis" Margin="6,2" />
+                   FontSize="{DynamicResource NovaFontSizeCaption}" TextTrimming="CharacterEllipsis" Margin="6,2" />
         <Grid>
           <Button Command="{Binding SelectCommand}" IsVisible="{Binding !Playback.HasCamera}"
                   HorizontalAlignment="Stretch" VerticalAlignment="Stretch">

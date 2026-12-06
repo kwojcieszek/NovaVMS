@@ -29,6 +29,18 @@ public sealed class LocalSettings
     /// </summary>
     public string AutoLoginUserName { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Size of the interface text in percent of the default size. 100 by default, also for settings files
+    /// saved before the option existed.
+    /// </summary>
+    public int FontScalePercent { get; set; } = 100;
+
+    /// <summary>
+    /// Saved view marked as active: opened when the application starts and the target of cameras added from
+    /// the resource tree. Empty opens the first view.
+    /// </summary>
+    public Guid? ActiveViewId { get; set; }
+
     public LocalSettings Copy()
     {
         return (LocalSettings)MemberwiseClone();

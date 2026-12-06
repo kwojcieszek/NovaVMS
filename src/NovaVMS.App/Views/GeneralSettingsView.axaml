@@ -11,7 +11,7 @@
   <ScrollViewer>
     <StackPanel Spacing="6" Margin="8" MaxWidth="560" HorizontalAlignment="Left">
 
-      <TextBlock Classes="sectionTitle" FontSize="18" Text="{l:Tr General_Appearance}" />
+      <TextBlock Classes="sectionTitle" FontSize="{DynamicResource NovaFontSizeHeading}" Text="{l:Tr General_Appearance}" />
       <TextBlock Classes="muted" Text="{l:Tr General_Language}" />
       <ComboBox ItemsSource="{Binding Languages}"
                 SelectedItem="{Binding SelectedLanguage}"
@@ -34,13 +34,20 @@
         </ComboBox.ItemTemplate>
       </ComboBox>
 
-      <TextBlock Classes="sectionTitle" FontSize="18" Margin="0,16,0,6" Text="{l:Tr General_ThisComputer}" />
-      <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="{l:Tr General_ThisComputerHint}" />
+      <TextBlock Classes="sectionTitle" FontSize="{DynamicResource NovaFontSizeHeading}" Margin="0,16,0,6" Text="{l:Tr General_ThisComputer}" />
+      <TextBlock Classes="muted" FontSize="{DynamicResource NovaFontSizeCaption}" TextWrapping="Wrap" Text="{l:Tr General_ThisComputerHint}" />
       <CheckBox Content="{l:Tr General_StartFullScreen}" IsChecked="{Binding StartFullScreen}" />
       <CheckBox Content="{l:Tr General_UseOptionalProtocol}" IsChecked="{Binding UseOptionalProtocol}" />
-      <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="{l:Tr General_UseOptionalProtocolHint}" />
+      <TextBlock Classes="muted" FontSize="{DynamicResource NovaFontSizeCaption}" TextWrapping="Wrap" Text="{l:Tr General_UseOptionalProtocolHint}" />
+      <TextBlock Classes="muted" Text="{l:Tr General_FontScale}" />
+      <NumericUpDown Value="{Binding FontScalePercent}"
+                     Minimum="{Binding MinimumFontScale}"
+                     Maximum="{Binding MaximumFontScale}"
+                     Increment="10"
+                     FormatString="0" />
+      <TextBlock Classes="muted" FontSize="{DynamicResource NovaFontSizeCaption}" TextWrapping="Wrap" Text="{l:Tr General_FontScaleHint}" />
 
-      <TextBlock Classes="sectionTitle" FontSize="18" Margin="0,16,0,6" Text="{l:Tr App_LiveView}" />
+      <TextBlock Classes="sectionTitle" FontSize="{DynamicResource NovaFontSizeHeading}" Margin="0,16,0,6" Text="{l:Tr App_LiveView}" />
       <TextBlock Classes="muted" Text="{l:Tr General_Stream}" />
       <ComboBox ItemsSource="{Binding StreamModes}"
                 SelectedItem="{Binding SelectedStreamMode}"
@@ -66,7 +73,7 @@
       <TextBlock Classes="muted" TextWrapping="Wrap" Text="{l:Tr General_MainStreamMinimumHeight}" />
       <NumericUpDown Value="{Binding MainStreamMinimumHeight}" Minimum="1" Maximum="16384"
                      Increment="10" FormatString="0" />
-      <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="{l:Tr General_MainStreamMinimumHeightHint}" />
+      <TextBlock Classes="muted" FontSize="{DynamicResource NovaFontSizeCaption}" TextWrapping="Wrap" Text="{l:Tr General_MainStreamMinimumHeightHint}" />
 
       <TextBlock Classes="muted" Text="{l:Tr General_DefaultSplit}" />
       <ComboBox ItemsSource="{Binding Layouts}"
@@ -106,7 +113,7 @@
                      Maximum="{Binding MaximumFrameRate}"
                      Increment="1"
                      FormatString="0" />
-      <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="{l:Tr General_MaxFrameRateHint}" />
+      <TextBlock Classes="muted" FontSize="{DynamicResource NovaFontSizeCaption}" TextWrapping="Wrap" Text="{l:Tr General_MaxFrameRateHint}" />
 
       <TextBlock Classes="muted" TextWrapping="Wrap" Text="{l:Tr General_HiddenTileRelease}" />
       <NumericUpDown Value="{Binding HiddenTileReleaseSeconds}"
@@ -121,8 +128,8 @@
         <TextBlock Text="{l:Tr General_WarnWhenGroupExceedsLayout}" TextWrapping="Wrap" />
       </CheckBox>
 
-      <TextBlock Classes="sectionTitle" FontSize="18" Margin="0,16,0,6" Text="{l:Tr General_SdkTitle}" />
-      <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="{l:Tr General_SdkHint}" />
+      <TextBlock Classes="sectionTitle" FontSize="{DynamicResource NovaFontSizeHeading}" Margin="0,16,0,6" Text="{l:Tr General_SdkTitle}" />
+      <TextBlock Classes="muted" FontSize="{DynamicResource NovaFontSizeCaption}" TextWrapping="Wrap" Text="{l:Tr General_SdkHint}" />
       <TextBlock Classes="muted" Text="{l:Tr General_SdkFolder}" />
       <Grid ColumnDefinitions="*,8,Auto">
         <TextBox Grid.Column="0"
@@ -132,27 +139,27 @@
           <mi:MaterialIconText Kind="FolderSearchOutline" Text="{l:Tr General_SdkBrowse}" />
         </Button>
       </Grid>
-      <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="{Binding SdkStatusText}" />
+      <TextBlock Classes="muted" FontSize="{DynamicResource NovaFontSizeCaption}" TextWrapping="Wrap" Text="{Binding SdkStatusText}" />
 
-      <TextBlock Classes="sectionTitle" FontSize="18" Margin="0,16,0,6" Text="{l:Tr Groups_Title}" />
+      <TextBlock Classes="sectionTitle" FontSize="{DynamicResource NovaFontSizeHeading}" Margin="0,16,0,6" Text="{l:Tr Groups_Title}" />
       <CheckBox Content="{l:Tr General_AutoGroups}" IsChecked="{Binding AutoCreateDeviceGroups}" />
 
       <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,12,0,0">
         <mi:MaterialIcon Kind="ContentSaveCheckOutline" />
-        <TextBlock Classes="muted" FontSize="11" VerticalAlignment="Center" Text="{l:Tr General_AutoSaved}" />
+        <TextBlock Classes="muted" FontSize="{DynamicResource NovaFontSizeCaption}" VerticalAlignment="Center" Text="{l:Tr General_AutoSaved}" />
       </StackPanel>
 
-      <TextBlock Classes="sectionTitle" FontSize="18" Margin="0,24,0,6" Text="{l:Tr Updates_Title}" />
+      <TextBlock Classes="sectionTitle" FontSize="{DynamicResource NovaFontSizeHeading}" Margin="0,24,0,6" Text="{l:Tr Updates_Title}" />
       <TextBlock Classes="muted" Text="{Binding Updates.CurrentVersion}" />
       <CheckBox Content="{l:Tr Updates_Automatic}" IsChecked="{Binding AutoCheckForUpdates}" IsEnabled="{Binding !Updates.IsBusy}" />
       <TextBlock Classes="muted" Text="{l:Tr Updates_CheckInterval}" />
       <NumericUpDown Value="{Binding UpdateCheckIntervalMinutes}" Minimum="1" Maximum="10080" Increment="1" FormatString="0" />
       <CheckBox Content="{l:Tr Updates_AutoDownload}" IsChecked="{Binding AutoDownloadUpdates}" IsEnabled="{Binding !Updates.IsBusy}" />
-      <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="{l:Tr Updates_AutoDownloadHint}" IsVisible="{Binding !AutoInstallUpdates}" />
+      <TextBlock Classes="muted" FontSize="{DynamicResource NovaFontSizeCaption}" TextWrapping="Wrap" Text="{l:Tr Updates_AutoDownloadHint}" IsVisible="{Binding !AutoInstallUpdates}" />
       <CheckBox Content="{l:Tr Updates_AutoInstall}" IsChecked="{Binding AutoInstallUpdates}" IsEnabled="{Binding !Updates.IsBusy}" />
       <TextBlock Classes="muted" Text="{l:Tr Updates_Server}" />
       <TextBox Text="{Binding UpdateServerUrl}" Watermark="https://example.com/novavms/" IsEnabled="{Binding !Updates.IsBusy}" />
-      <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="{l:Tr Updates_ServerHint}" />
+      <TextBlock Classes="muted" FontSize="{DynamicResource NovaFontSizeCaption}" TextWrapping="Wrap" Text="{l:Tr Updates_ServerHint}" />
       <StackPanel Orientation="Horizontal" Spacing="8">
         <Button Command="{Binding Updates.CheckCommand}" Content="{l:Tr Updates_Check}" />
         <Button Classes="accent" Command="{Binding Updates.InstallCommand}" IsVisible="{Binding Updates.HasUpdate}">
@@ -166,7 +173,7 @@
       <ProgressBar IsVisible="{Binding Updates.IsBusy}" IsIndeterminate="{Binding Updates.IsIndeterminate}" Minimum="0" Maximum="100" Value="{Binding Updates.Progress}" />
       <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Updates.StatusText}" />
 
-      <TextBlock Classes="sectionTitle" FontSize="18" Margin="0,24,0,6" Text="{l:Tr General_Backup}" />
+      <TextBlock Classes="sectionTitle" FontSize="{DynamicResource NovaFontSizeHeading}" Margin="0,24,0,6" Text="{l:Tr General_Backup}" />
       <TextBlock Classes="muted"
                  TextWrapping="Wrap"
                  Text="{l:Tr General_BackupHint}" />

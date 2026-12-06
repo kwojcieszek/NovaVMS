@@ -19,6 +19,13 @@ public sealed partial class ResourceGroupNodeViewModel : ResourceNodeViewModel
     [ObservableProperty]
     private bool _hasUnavailableCamera;
 
+    /// <summary>
+    /// The saved view marked as active (opened at startup); unlike <see cref="ResourceNodeViewModel.IsActive"/>
+    /// it does not depend on what the live view currently shows.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isActiveView;
+
     public Guid? Id { get; }
 
     public Guid? SourceDeviceId { get; set; }
