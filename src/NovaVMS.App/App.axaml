@@ -28,6 +28,7 @@
           <SolidColorBrush x:Key="NovaTimelineOutOfRange" Color="#88000000" />
           <SolidColorBrush x:Key="NovaViewIcon" Color="#FFF5C518" />
           <SolidColorBrush x:Key="NovaFavoriteIcon" Color="#FF34D399" />
+          <SolidColorBrush x:Key="NovaActiveView" Color="#FF3FB950" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="NovaWindowBackground" Color="#FFF3F4F6" />
@@ -48,10 +49,20 @@
           <SolidColorBrush x:Key="NovaTimelineOutOfRange" Color="#40000000" />
           <SolidColorBrush x:Key="NovaViewIcon" Color="#FFD69E00" />
           <SolidColorBrush x:Key="NovaFavoriteIcon" Color="#FF16A34A" />
+          <SolidColorBrush x:Key="NovaActiveView" Color="#FF1F9D45" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
 
       <SolidColorBrush x:Key="NovaAccent" Color="#FFD7263D" />
+
+      <!-- Text sizes of the application; FontScaleService scales them by the local text size setting. -->
+      <x:Double x:Key="NovaFontSizeCaption">11</x:Double>
+      <x:Double x:Key="NovaFontSizeSmall">12</x:Double>
+      <x:Double x:Key="NovaFontSizeTitle">15</x:Double>
+      <x:Double x:Key="NovaFontSizeSubheading">16</x:Double>
+      <x:Double x:Key="NovaFontSizeHeading">18</x:Double>
+      <x:Double x:Key="NovaFontSizeDisplay">20</x:Double>
+
       <!-- Text drawn over video stays light in both themes, because video tiles are always dark. -->
       <SolidColorBrush x:Key="NovaOverlayText" Color="#FFE6E6E6" />
     </ResourceDictionary>
@@ -96,7 +107,7 @@
     <Style Selector="Button.toolbar">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Padding" Value="8,4" />
-      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontSize" Value="{DynamicResource NovaFontSizeSmall}" />
     </Style>
     <Style Selector="Button.icon">
       <Setter Property="Background" Value="Transparent" />
@@ -119,13 +130,13 @@
       <Setter Property="CornerRadius" Value="0" />
       <Setter Property="Padding" Value="6,2" />
       <Setter Property="MinHeight" Value="0" />
-      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontSize" Value="{DynamicResource NovaFontSizeCaption}" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
     <Style Selector="TextBlock.overlayText">
       <Setter Property="Foreground" Value="{DynamicResource NovaOverlayText}" />
-      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontSize" Value="{DynamicResource NovaFontSizeSmall}" />
       <Setter Property="TextAlignment" Value="Center" />
       <Setter Property="TextWrapping" Value="Wrap" />
       <Setter Property="HorizontalAlignment" Value="Center" />
@@ -141,7 +152,7 @@
       <Setter Property="Foreground" Value="{DynamicResource NovaError}" />
     </Style>
     <Style Selector="TextBlock.sectionTitle">
-      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontSize" Value="{DynamicResource NovaFontSizeTitle}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Margin" Value="0,0,0,6" />
     </Style>
@@ -178,6 +189,16 @@
     </Style>
     <Style Selector="StackPanel.offline > TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource NovaMutedText}" />
+    </Style>
+    <Style Selector="mi|MaterialIcon.savedView">
+      <Setter Property="Foreground" Value="{DynamicResource NovaViewIcon}" />
+    </Style>
+    <!-- The active view (opened at startup) is marked green. -->
+    <Style Selector="StackPanel.activeView > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource NovaActiveView}" />
+    </Style>
+    <Style Selector="StackPanel.activeView mi|MaterialIcon.savedView">
+      <Setter Property="Foreground" Value="{DynamicResource NovaActiveView}" />
     </Style>
 
     <!-- PTZ buttons -->

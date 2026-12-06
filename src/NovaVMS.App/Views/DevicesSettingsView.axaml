@@ -60,7 +60,7 @@
           </Expander.Header>
           <StackPanel Spacing="6">
             <TextBlock Classes="muted"
-                       FontSize="11"
+                       FontSize="{DynamicResource NovaFontSizeCaption}"
                        TextWrapping="Wrap"
                        Text="{l:Tr Devices_ImportCsvHint}" />
             <StackPanel Orientation="Horizontal" Spacing="6">
@@ -74,7 +74,7 @@
             <Button Command="{Binding ImportIvmsCommand}" IsEnabled="{Binding !IsBusy}">
               <mi:MaterialIconText Kind="Import" Text="{l:Tr Devices_ImportIvms}" />
             </Button>
-            <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="{l:Tr Devices_IvmsHint}" />
+            <TextBlock Classes="muted" FontSize="{DynamicResource NovaFontSizeCaption}" TextWrapping="Wrap" Text="{l:Tr Devices_IvmsHint}" />
           </StackPanel>
         </Expander>
       </StackPanel>
@@ -132,7 +132,7 @@
     <!-- Device form -->
     <ScrollViewer Grid.Column="2" AllowAutoHide="False">
       <StackPanel Spacing="6">
-        <TextBlock Classes="sectionTitle" FontSize="18" TextWrapping="Wrap" Text="{Binding FormTitle}" />
+        <TextBlock Classes="sectionTitle" FontSize="{DynamicResource NovaFontSizeHeading}" TextWrapping="Wrap" Text="{Binding FormTitle}" />
 
         <TextBlock Classes="muted" Text="{l:Tr Devices_Name}" />
         <TextBox Watermark="{l:Tr Devices_NameWatermark}" Text="{Binding EditName}" />
@@ -225,7 +225,7 @@
         </WrapPanel>
 
         <TextBlock Classes="muted"
-                   FontSize="11"
+                   FontSize="{DynamicResource NovaFontSizeCaption}"
                    TextWrapping="Wrap"
                    Text="{l:Tr Devices_SaveHint}" />
 

@@ -522,6 +522,30 @@ public sealed partial class LiveViewViewModel : ViewModelBase, ITileHost, IDispo
         return Task.WhenAll(Tiles.Select(tile => tile.ReleaseHiddenStreamAsync()));
     }
 
+    /// <summary>
+    /// Places the camera on the first free tile of the open saved view; the view is saved as usual.
+    /// </summary>
+    public SavedViewAddResult AddCameraToOpenView(CameraReference camera)
+    {
+        var tiles = Tiles.Take(SelectedLayout.Count).ToList();
+
+        if (tiles.Any(tile => Equals(_assignments.GetValueOrDefault(tile) ?? tile.Camera, camera)))
+        {
+            return SavedViewAddResult.AlreadyInView;
+        }
+
+        var target = tiles.FirstOrDefault(tile => !_assignments.ContainsKey(tile) && !tile.HasCamera && !HasPendingPlay(tile));
+
+        if (target is null)
+        {
+            return SavedViewAddResult.ViewFull;
+        }
+
+        PlayOnTile(target, camera);
+
+        return SavedViewAddResult.Added;
+    }
+
     public void RemoveViewCamera(Guid? viewId, int index)
     {
         if (!Session.CanEditViews || ActiveSavedViewId != viewId || index < 0 || index >= Tiles.Count)

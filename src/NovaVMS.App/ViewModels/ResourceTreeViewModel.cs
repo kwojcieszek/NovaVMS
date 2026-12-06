@@ -35,6 +35,12 @@ public sealed partial class ResourceTreeViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isSearchVisible = true;
 
+    /// <summary>
+    /// Saved view marked as active; set by the main window from the local settings.
+    /// </summary>
+    [ObservableProperty]
+    private Guid? _activeViewId;
+
     private IEnumerable<ResourceGroupNodeViewModel> AllGroups => Groups.SelectMany(group =>
         new[] { group }.Concat(group.Views));
 
@@ -45,6 +51,8 @@ public sealed partial class ResourceTreeViewModel : ViewModelBase
 
     public ObservableCollection<ResourceGroupNodeViewModel> Groups { get; } = new();
 
+    public bool HasActiveView => ActiveViewId is { } id && _configuration.Current.Views.Any(view => view.Id == id);
+
     /// <summary>
     /// Raised when the user asks to open a camera or a whole group in the live view.
     /// </summary>
@@ -53,6 +61,11 @@ public sealed partial class ResourceTreeViewModel : ViewModelBase
     public event EventHandler? NewViewRequested;
 
     public event EventHandler<CameraNodeViewModel>? ViewCameraRemoved;
+
+    /// <summary>
+    /// Raised when the user asks to add a camera to the active view.
+    /// </summary>
+    public event EventHandler<CameraNodeViewModel>? AddToActiveViewRequested;
 
     /// <summary>
     /// Raised when the user asks to forget the remembered live view of a group.
@@ -233,6 +246,34 @@ public sealed partial class ResourceTreeViewModel : ViewModelBase
         }
     }
 
+    private void RefreshActiveView()
+    {
+        foreach (var group in AllGroups)
+        {
+            group.IsActiveView = group.IsSavedView && group.Id == ActiveViewId;
+        }
+
+        OnPropertyChanged(nameof(HasActiveView));
+    }
+
+    [RelayCommand]
+    private void SetActiveView(ResourceGroupNodeViewModel? node)
+    {
+        if (node is { IsSavedView: true, Id: { } viewId })
+        {
+            ActiveViewId = viewId;
+        }
+    }
+
+    [RelayCommand]
+    private void AddToActiveView(CameraNodeViewModel? node)
+    {
+        if (node is not null && Session.CanEditViews && HasActiveView)
+        {
+            AddToActiveViewRequested?.Invoke(this, node);
+        }
+    }
+
     [RelayCommand]
     private void OpenNode(ResourceNodeViewModel? node)
     {
@@ -375,6 +416,11 @@ public sealed partial class ResourceTreeViewModel : ViewModelBase
         await _configuration.SaveAsync();
     }
 
+    partial void OnActiveViewIdChanged(Guid? value)
+    {
+        RefreshActiveView();
+    }
+
     partial void OnSearchTextChanged(string value)
     {
         Rebuild();
@@ -502,6 +548,7 @@ public sealed partial class ResourceTreeViewModel : ViewModelBase
         MoveViewUpCommand.NotifyCanExecuteChanged();
         MoveViewDownCommand.NotifyCanExecuteChanged();
         RefreshActiveLiveView();
+        RefreshActiveView();
 
         SelectedNode = selected switch
         {

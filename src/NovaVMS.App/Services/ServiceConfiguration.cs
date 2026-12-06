@@ -57,6 +57,7 @@ internal static class ServiceConfiguration
         services.AddSingleton<DeviceConnectionCleanupService>();
         services.AddSingleton<StatusBarService>();
         services.AddSingleton<ThemeService>();
+        services.AddSingleton<FontScaleService>();
         services.AddSingleton<LanguageService>();
         services.AddSingleton<SdkLibraryService>();
         services.AddSingleton<IDialogService, DialogService>();

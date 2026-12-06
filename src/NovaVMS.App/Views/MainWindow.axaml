@@ -54,8 +54,8 @@
         <StackPanel Orientation="Horizontal">
           <StackPanel Orientation="Horizontal" Spacing="8" Margin="14,0,18,0" VerticalAlignment="Center">
             <Image Source="/Assets/novavms.png" Width="28" Height="28" Stretch="Uniform" />
-            <TextBlock Text="NovaVMS" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
-            <TextBlock Text="{x:Static models:ApplicationVersion.Number}" Classes="muted" FontSize="11" VerticalAlignment="Center" />
+            <TextBlock Text="NovaVMS" FontSize="{DynamicResource NovaFontSizeTitle}" FontWeight="Bold" VerticalAlignment="Center" />
+            <TextBlock Text="{x:Static models:ApplicationVersion.Number}" Classes="muted" FontSize="{DynamicResource NovaFontSizeCaption}" VerticalAlignment="Center" />
           </StackPanel>
           <Button Classes="tab"
                   Classes.active="{Binding IsLivePage}"
@@ -89,14 +89,14 @@
         </Button>
         <StackPanel Spacing="2" VerticalAlignment="Center">
           <TextBlock Text="{Binding Updates.AvailableText}" />
-          <TextBlock Classes="muted" Text="{Binding Updates.StatusText}" FontSize="11" />
+          <TextBlock Classes="muted" Text="{Binding Updates.StatusText}" FontSize="{DynamicResource NovaFontSizeCaption}" />
         </StackPanel>
       </DockPanel>
     </Border>
 
     <Border DockPanel.Dock="Bottom" Padding="12,4" Background="{DynamicResource NovaHeaderBackground}"
             IsVisible="{Binding !Live.IsVideoOnly}">
-      <TextBlock Classes="muted" FontSize="12" Text="{Binding StatusBar.Message}" />
+      <TextBlock Classes="muted" FontSize="{DynamicResource NovaFontSizeSmall}" Text="{Binding StatusBar.Message}" />
     </Border>
 
     <!-- In the camera-only mode the code-behind collapses the resource panel column. -->
@@ -157,9 +157,22 @@
             <TreeDataTemplate DataType="vm:ResourceGroupNodeViewModel"
                               x:DataType="vm:ResourceGroupNodeViewModel"
                               ItemsSource="{Binding Children}">
-              <StackPanel Orientation="Horizontal" Spacing="8" Background="Transparent" Classes.offline="{Binding IsRecorderOffline}">
+              <StackPanel Orientation="Horizontal" Spacing="8" Background="Transparent"
+                          Classes.offline="{Binding IsRecorderOffline}"
+                          Classes.activeView="{Binding IsActiveView}">
                 <StackPanel.ContextMenu>
                   <ContextMenu>
+                    <MenuItem Header="{l:Tr Views_SetActive}"
+                              Icon="{mi:MaterialIconExt Kind=CheckCircleOutline}"
+                              Command="{Binding Owner.SetActiveViewCommand}"
+                              CommandParameter="{Binding}">
+                      <MenuItem.IsVisible>
+                        <MultiBinding Converter="{x:Static BoolConverters.And}">
+                          <Binding Path="IsSavedView" />
+                          <Binding Path="!IsActiveView" />
+                        </MultiBinding>
+                      </MenuItem.IsVisible>
+                    </MenuItem>
                     <MenuItem Header="{l:Tr Tree_OpenAll}" IsVisible="{Binding !IsViewsFolder}"
                               Icon="{mi:MaterialIconExt Kind=ViewGridOutline}"
                               Command="{Binding Owner.OpenNodeCommand}"
@@ -223,7 +236,7 @@
                 </StackPanel.ContextMenu>
                 <Panel VerticalAlignment="Center">
                   <mi:MaterialIcon Kind="ViewDashboard" Foreground="{DynamicResource NovaViewIcon}" IsVisible="{Binding IsViewsFolder}" />
-                  <mi:MaterialIcon Kind="ViewGridOutline" Foreground="{DynamicResource NovaViewIcon}" IsVisible="{Binding IsSavedView}" />
+                  <mi:MaterialIcon Kind="ViewGridOutline" Classes="savedView" IsVisible="{Binding IsSavedView}" />
                   <mi:MaterialIcon Kind="FolderStar" Foreground="{DynamicResource NovaAccent}" IsVisible="{Binding IsCustom}" />
                   <mi:MaterialIcon Kind="Server" IsVisible="{Binding IsDeviceGroup}" />
                   <mi:MaterialIcon Kind="Star" Foreground="{DynamicResource NovaFavoriteIcon}" IsVisible="{Binding IsFavorites}" />
@@ -249,6 +262,17 @@
                               Icon="{mi:MaterialIconExt Kind=PlayCircleOutline}"
                               Command="{Binding Owner.OpenNodeCommand}"
                               CommandParameter="{Binding}" />
+                    <MenuItem Header="{l:Tr Views_AddToActive}"
+                              Icon="{mi:MaterialIconExt Kind=ViewGridPlusOutline}"
+                              Command="{Binding Owner.AddToActiveViewCommand}"
+                              CommandParameter="{Binding}">
+                      <MenuItem.IsVisible>
+                        <MultiBinding Converter="{x:Static BoolConverters.And}">
+                          <Binding Path="Owner.HasActiveView" />
+                          <Binding Path="Owner.Session.CanEditViews" />
+                        </MultiBinding>
+                      </MenuItem.IsVisible>
+                    </MenuItem>
                     <MenuItem Header="{Binding FavoriteActionText}"
                               Icon="{mi:MaterialIconExt Kind=StarOutline}"
                               IsVisible="{Binding Owner.Session.CanEditFavorites}"

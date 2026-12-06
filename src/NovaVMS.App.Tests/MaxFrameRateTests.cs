@@ -23,7 +23,7 @@ public sealed class MaxFrameRateTests
         var store = new MemoryConfigurationStore(new AppConfiguration());
         var configuration = new ConfigurationService(store, new JsonConfigurationSerializer());
 
-        using (var page = new GeneralSettingsViewModel(configuration, new LocalSettingsService(new MemoryLocalSettingsStore()), null!, null!))
+        using (var page = new GeneralSettingsViewModel(configuration, new LocalSettingsService(new MemoryLocalSettingsStore()), null!, null!, null!))
         {
             // Each change is saved and announced before the next, as on the UI thread; the announcement
             // reloads the page and would otherwise race with setting the next value.

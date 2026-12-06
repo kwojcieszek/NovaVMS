@@ -34,8 +34,8 @@
     <!-- Editor -->
     <ScrollViewer Grid.Column="2">
       <StackPanel Spacing="6" MaxWidth="460" HorizontalAlignment="Left">
-        <TextBlock Classes="sectionTitle" FontSize="18" Text="{l:Tr Users_Title}" />
-        <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="{l:Tr Users_Hint}" />
+        <TextBlock Classes="sectionTitle" FontSize="{DynamicResource NovaFontSizeHeading}" Text="{l:Tr Users_Title}" />
+        <TextBlock Classes="muted" FontSize="{DynamicResource NovaFontSizeCaption}" TextWrapping="Wrap" Text="{l:Tr Users_Hint}" />
 
         <StackPanel Spacing="6" IsVisible="{Binding IsEditing}" Margin="0,8,0,0">
           <TextBlock Classes="muted" Text="{l:Tr Login_UserName}" />
@@ -44,9 +44,9 @@
           <TextBox Text="{Binding Password}" PasswordChar="●" />
           <TextBlock Classes="muted" Text="{l:Tr Users_ConfirmPassword}" />
           <TextBox Text="{Binding ConfirmPassword}" PasswordChar="●" />
-          <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="{l:Tr Users_PasswordHint}" />
+          <TextBlock Classes="muted" FontSize="{DynamicResource NovaFontSizeCaption}" TextWrapping="Wrap" Text="{l:Tr Users_PasswordHint}" />
 
-          <TextBlock Classes="sectionTitle" FontSize="15" Margin="0,10,0,2" Text="{l:Tr Users_Permissions}" />
+          <TextBlock Classes="sectionTitle" FontSize="{DynamicResource NovaFontSizeTitle}" Margin="0,10,0,2" Text="{l:Tr Users_Permissions}" />
           <ItemsControl ItemsSource="{Binding Permissions}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:PermissionOptionViewModel">

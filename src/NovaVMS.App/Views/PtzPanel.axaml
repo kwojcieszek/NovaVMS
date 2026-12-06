@@ -9,7 +9,7 @@
 
   <StackPanel Spacing="8" Margin="4">
     <TextBlock Classes="muted"
-               FontSize="11"
+               FontSize="{DynamicResource NovaFontSizeCaption}"
                TextTrimming="CharacterEllipsis"
                Text="{Binding TargetName}" />
 
@@ -34,7 +34,7 @@
         </StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="6">
           <mi:MaterialIcon Kind="SpeedometerMedium" />
-          <TextBlock Classes="muted" FontSize="11" VerticalAlignment="Center">
+          <TextBlock Classes="muted" FontSize="{DynamicResource NovaFontSizeCaption}" VerticalAlignment="Center">
             <Run Text="{l:Tr Ptz_Speed}" />
             <Run Text="{Binding Speed}" />
           </TextBlock>
@@ -46,7 +46,7 @@
       </StackPanel>
     </Grid>
 
-    <TextBlock Classes="muted" FontSize="11" Text="{l:Tr Ptz_Presets}" />
+    <TextBlock Classes="muted" FontSize="{DynamicResource NovaFontSizeCaption}" Text="{l:Tr Ptz_Presets}" />
     <DockPanel IsEnabled="{Binding HasTarget}">
       <Button DockPanel.Dock="Right"
               Margin="6,0,0,0"

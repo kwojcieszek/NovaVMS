@@ -28,6 +28,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private readonly SettingsSyncService _settingsSync;
     private readonly Func<SettingsWindowViewModel> _settingsFactory;
     private readonly IDialogService _dialogs;
+    private readonly LocalSettingsService _localSettings;
 
     // Cancelled when the window closes so background work does not outlive the UI.
     private readonly CancellationTokenSource _lifetime = new();
@@ -79,7 +80,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         StatusBarService statusBar,
         ApplicationUpdateService updates,
         UserSessionService session,
-        IDialogService dialogs)
+        IDialogService dialogs,
+        LocalSettingsService localSettings)
     {
         _configuration = configuration;
         _sync = sync;
@@ -87,6 +89,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _settingsSync = settingsSync;
         _settingsFactory = settingsFactory;
         _dialogs = dialogs;
+        _localSettings = localSettings;
         Session = session;
 
         Session.Changed += OnSessionChanged;
@@ -98,7 +101,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         StatusBar = statusBar;
         Updates = updates;
 
+        Tree.ActiveViewId = localSettings.Current.ActiveViewId;
+
         Tree.PropertyChanged += OnTreePropertyChanged;
+        Tree.AddToActiveViewRequested += OnTreeAddToActiveViewRequested;
         Tree.OpenRequested += OnTreeOpenRequested;
         Tree.NewViewRequested += OnTreeNewViewRequested;
         Tree.ViewCameraRemoved += (_, camera) => Live.RemoveViewCamera(camera.ParentViewId, camera.ViewSlotIndex);
@@ -221,9 +227,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             Updates.Start();
             Live.ApplyDefaultLayout();
 
-            if (_configuration.Current.Views.FirstOrDefault() is { } firstView)
+            var views = _configuration.Current.Views;
+
+            if ((views.FirstOrDefault(view => view.Id == Tree.ActiveViewId) ?? views.FirstOrDefault()) is { } startView)
             {
-                await OpenSavedViewAsync(firstView.Id);
+                await OpenSavedViewAsync(startView.Id);
             }
         }
         finally
@@ -467,6 +475,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     private void OnTreePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(ResourceTreeViewModel.ActiveViewId))
+        {
+            _ = SaveActiveViewAsync();
+
+            return;
+        }
+
         if (e.PropertyName != nameof(ResourceTreeViewModel.SelectedNode))
         {
             return;
@@ -476,6 +491,66 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         {
             Playback.SetCamera(camera.Reference);
         }
+    }
+
+    private async Task SaveActiveViewAsync()
+    {
+        var view = _configuration.Current.Views.FirstOrDefault(candidate => candidate.Id == Tree.ActiveViewId);
+
+        if (view is null || _localSettings.Current.ActiveViewId == view.Id)
+        {
+            return;
+        }
+
+        _localSettings.Current.ActiveViewId = view.Id;
+        StatusBar.Message = Localizer.Format("Views_ActiveSet", view.Name);
+
+        try
+        {
+            await _localSettings.SaveAsync();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            StatusBar.Message = Localizer.Format("General_SaveFailed", exception.Message);
+        }
+    }
+
+    private async void OnTreeAddToActiveViewRequested(object? sender, CameraNodeViewModel camera)
+    {
+        try
+        {
+            await AddToActiveViewAsync(camera);
+        }
+        catch (Exception exception)
+        {
+            StatusBar.Message = DeviceOperationErrors.Report("Adding camera to active view", exception);
+        }
+    }
+
+    private async Task AddToActiveViewAsync(CameraNodeViewModel camera)
+    {
+        var view = _configuration.Current.Views.FirstOrDefault(candidate => candidate.Id == Tree.ActiveViewId);
+
+        if (view is null || !Session.CanEditViews)
+        {
+            return;
+        }
+
+        // An open view is changed through its tiles, which save it; otherwise the configuration is edited directly.
+        var isOpen = Live.ActiveSavedViewId == view.Id;
+        var result = isOpen ? Live.AddCameraToOpenView(camera.Reference) : SavedViewChanges.AddCamera(view, camera.Reference);
+
+        if (result == SavedViewAddResult.Added && !isOpen)
+        {
+            await _configuration.SaveAsync();
+        }
+
+        StatusBar.Message = result switch
+        {
+            SavedViewAddResult.Added => Localizer.Format("Views_CameraAdded", camera.Name, view.Name),
+            SavedViewAddResult.AlreadyInView => Localizer.Format("Views_CameraAlreadyInView", camera.Name, view.Name),
+            _ => Localizer.Format("Views_ViewFull", view.Name)
+        };
     }
 
     private void OnPlaybackRecordingOpening(object? sender, RecordingOpeningEventArgs e)

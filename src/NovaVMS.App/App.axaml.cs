@@ -87,6 +87,7 @@ public partial class App : Application
 
             // Resolving these services subscribes them to configuration changes.
             _services.GetRequiredService<ThemeService>();
+            _services.GetRequiredService<FontScaleService>();
             _services.GetRequiredService<LanguageService>();
             _services.GetRequiredService<SdkLibraryService>();
             _services.GetRequiredService<DeviceConnectionCleanupService>();

@@ -45,6 +45,7 @@ public sealed partial class GeneralSettingsViewModel : ViewModelBase, IDisposabl
 
     private readonly ConfigurationService _configuration;
     private readonly LocalSettingsService _localSettings;
+    private readonly FontScaleService _fontScale;
     private readonly IDialogService _dialogs;
 
     // Set while values are copied from the configuration, so loading them does not trigger a save.
@@ -134,6 +135,12 @@ public sealed partial class GeneralSettingsViewModel : ViewModelBase, IDisposabl
     [ObservableProperty]
     private bool _useOptionalProtocol;
 
+    /// <summary>
+    /// Text size in percent; setting of this computer only.
+    /// </summary>
+    [ObservableProperty]
+    private decimal? _fontScalePercent;
+
     public ApplicationUpdateService Updates { get; }
 
     public IReadOnlyList<LanguageOption> Languages => LanguageOption.All;
@@ -158,14 +165,20 @@ public sealed partial class GeneralSettingsViewModel : ViewModelBase, IDisposabl
 
     public decimal MaximumFrameRate => GeneralSettingsLimits.MaxFrameRate;
 
-    public GeneralSettingsViewModel(ConfigurationService configuration, LocalSettingsService localSettings, IDialogService dialogs, ApplicationUpdateService updates)
+    public decimal MinimumFontScale => FontScaleService.MinimumPercent;
+
+    public decimal MaximumFontScale => FontScaleService.MaximumPercent;
+
+    public GeneralSettingsViewModel(ConfigurationService configuration, LocalSettingsService localSettings, FontScaleService fontScale, IDialogService dialogs, ApplicationUpdateService updates)
     {
         _configuration = configuration;
         _localSettings = localSettings;
+        _fontScale = fontScale;
         _dialogs = dialogs;
         Updates = updates;
         _startFullScreen = localSettings.Current.StartFullScreen;
         _useOptionalProtocol = localSettings.Current.UseOptionalProtocol;
+        _fontScalePercent = FontScaleService.Clamp(localSettings.Current.FontScalePercent);
 
         var settings = configuration.Current.Settings;
         _selectedLanguage = LanguageOption.Find(settings.Language);
@@ -276,6 +289,22 @@ public sealed partial class GeneralSettingsViewModel : ViewModelBase, IDisposabl
     partial void OnUseOptionalProtocolChanged(bool value)
     {
         _localSettings.Current.UseOptionalProtocol = value;
+
+        _ = SaveLocalAsync();
+    }
+
+    partial void OnFontScalePercentChanged(decimal? value)
+    {
+        // An emptied field keeps the last size.
+        if (value is null)
+        {
+            return;
+        }
+
+        var percent = FontScaleService.Clamp((int)value.Value);
+        _localSettings.Current.FontScalePercent = percent;
+
+        _fontScale.Apply(percent);
 
         _ = SaveLocalAsync();
     }
