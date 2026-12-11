@@ -1,9 +1,10 @@
-bin/
-obj/
+bin
+obj
 .vs/
 .idea/
 *.user
 *.suo
 .DS_Store
 /build/out/
+/build/dist/
 out/
