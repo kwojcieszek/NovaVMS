@@ -14,6 +14,9 @@
     <UseInterpreter>true</UseInterpreter>
     <MtouchInterpreter>-all</MtouchInterpreter>
   </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
+    <CodesignKey>Apple Distribution: Kamil Wojcieszek (RMCMJSS2J3)</CodesignKey>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../NovaVMS.Mobile/NovaVMS.Mobile.csproj" />
     <PackageReference Include="Avalonia.iOS" Version="12.1.5" />

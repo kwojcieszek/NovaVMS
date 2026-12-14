@@ -37,7 +37,10 @@ public sealed record CameraCollection
         return new CameraCollection(CameraCollectionKind.Group, group.Id, group.Name);
     }
 
-    /// <summary>Enabled cameras of the set in display order; missing cameras are skipped.</summary>
+    /// <summary>
+    /// Cameras of the set in display order, the same as in the desktop resource tree; missing cameras are skipped.
+    /// Channels marked disabled (e.g. recorder IP inputs without a streaming profile) are listed too, as on the desktop.
+    /// </summary>
     public IReadOnlyList<MobileCamera> Resolve(AppConfiguration configuration)
     {
         IEnumerable<MobileCamera> cameras = Kind switch
@@ -49,7 +52,7 @@ public sealed record CameraCollection
             _ => ResolveReferences(configuration, configuration.FindGroup(Id ?? Guid.Empty)?.Cameras ?? [])
         };
 
-        return cameras.Where(camera => camera.Channel.Enabled).Distinct().ToList();
+        return cameras.Distinct().ToList();
     }
 
     private static IEnumerable<MobileCamera> ResolveReferences(AppConfiguration configuration, IEnumerable<CameraReference> references)

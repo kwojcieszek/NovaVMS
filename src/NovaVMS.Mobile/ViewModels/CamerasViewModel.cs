@@ -86,7 +86,7 @@ public sealed partial class CamerasViewModel : PageViewModel
 
         foreach (var device in _shell.Current.Devices)
         {
-            foreach (var channel in device.Channels.Where(c => c.Enabled).OrderByDescending(c => c.IsFavorite))
+            foreach (var channel in device.Channels.OrderByDescending(c => c.IsFavorite))
             {
                 if ($"{device.DisplayName} {channel.DisplayName}".Contains(query, StringComparison.CurrentCultureIgnoreCase))
                 {
