@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using Avalonia;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -17,6 +20,8 @@ namespace NovaVMS.App.ViewModels;
 /// </summary>
 public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
 {
+    private const double ZoomStep = 1.25;
+
     private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan SwitchTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan SurfaceHandoverDelay = TimeSpan.FromMilliseconds(150);
@@ -27,7 +32,6 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
     private int _streamVersion;
     private int _switchVersion;
     private Task? _disposal;
-
     private readonly LibVLC _libVlc;
     private readonly ITileHost _host;
     private readonly MediaPlayer _primaryPlayer;
@@ -40,6 +44,22 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
     // Player shown in the tile; the other one opens the next stream during a seamless switch.
     private MediaPlayer _player;
 
+    private MediaPlayer? _nativePlayer;
+    private ZoomRenderer? _zoomRenderer;
+    private ZoomEffect _zoomEffect;
+    private ZoomEffect _resumeZoomEffect;
+    private bool _isStartingZoomRenderer;
+    private bool _isReadingVideoSize;
+
+    // Picture size of the current player, sampled on the VLC queue so the UI thread never blocks on it.
+    private PixelSize _videoSize;
+
+    private PixelSize _trackSize;
+    private PixelSize _zoomTrackSize;
+
+    // Last values sent to each player. Unchanged values are not queued again on every progress tick.
+    private readonly ConditionalWeakTable<MediaPlayer, PlayerDisplayState> _displayStates = new();
+
     private VideoMedia? _switchMedia;
     private TilePlayRequest? _switchRequest;
     private long _switchStartedAt;
@@ -49,7 +69,14 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
     private long _handoverStartedAt;
     private int _handoverDisplayedFrames;
     private bool _isAspectRatioReported;
+    private bool _checkingProgress;
+    private bool _checkingSwitch;
     private readonly VideoDisplayGeometry _displayGeometry = new();
+
+    // Keep the original selection so resizing can add or remove context without losing the target.
+    private VideoZoom _zoom = VideoZoom.FullFrame;
+
+    private Point _zoomCenter;
     private long _lastFrameAt;
     private int _lastDisplayedFrames;
     private bool _softwareFallback;
@@ -64,11 +91,18 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasError))]
+    [NotifyPropertyChangedFor(nameof(HeaderTip))]
     [NotifyPropertyChangedFor(nameof(OverlayText))]
     [NotifyPropertyChangedFor(nameof(IsOverlayTextVisible))]
     [NotifyPropertyChangedFor(nameof(IsLoading))]
     [NotifyPropertyChangedFor(nameof(IsVideoCovered))]
+    [NotifyPropertyChangedFor(nameof(CanZoom))]
     private TileStatus _status = TileStatus.Idle;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanZoom))]
+    [NotifyPropertyChangedFor(nameof(HeaderTip))]
+    private bool _isZoomEnabled = true;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(OverlayText))]
@@ -76,6 +110,7 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(OverlayText))]
+    [NotifyPropertyChangedFor(nameof(HeaderTip))]
     private string? _errorDetails;
 
     [ObservableProperty]
@@ -89,6 +124,12 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private bool _showTitle = true;
+
+    [ObservableProperty]
+    private bool _isAiLoading;
+
+    [ObservableProperty]
+    private bool _isAiUnavailable;
 
     /// <summary>
     /// Proportions given to the player: the tile's own shape when pictures are stretched,
@@ -114,8 +155,6 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
     /// </summary>
     public TimeSpan HiddenStreamTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
-    internal int PlayRequestVersion { get; private set; }
-
     public int Number => Index + 1;
 
     /// <summary>
@@ -126,7 +165,7 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
 
     public MediaPlayer? SecondaryPlayer { get; private set; }
 
-    public bool IsPrimaryPlayerActive => ReferenceEquals(_player, _primaryPlayer);
+    public bool IsPrimaryPlayerActive => ReferenceEquals(_nativePlayer ?? _player, _primaryPlayer);
 
     public bool IsPrimaryViewVisible => IsVisibleInGrid
         && (OperatingSystem.IsWindows() || ReferenceEquals(_player, _primaryPlayer) || ReferenceEquals(_retiringPlayer, _primaryPlayer));
@@ -139,6 +178,20 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
     public string? CameraName { get; private set; }
 
     public bool HasCamera => Camera is not null;
+
+    public string? HeaderTip => ErrorDetails ?? (CanZoom ? Localizer.Text("Tile_ZoomTip") : null);
+
+    public bool CanZoom => IsZoomEnabled && !IsVideoCovered;
+
+    public bool IsZoomed => _zoom != VideoZoom.FullFrame;
+
+    public bool IsLaplacian => _zoomEffect == ZoomEffect.Laplacian;
+
+    public bool IsUnsharpMask => _zoomEffect == ZoomEffect.UnsharpMask;
+
+    public bool IsThreshold => _zoomEffect == ZoomEffect.Threshold;
+
+    public bool IsFsrcnn => _zoomEffect == ZoomEffect.Fsrcnn;
 
     public bool HasError => Status == TileStatus.Error;
 
@@ -177,6 +230,10 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
     public bool IsOverlayTextVisible => Status == TileStatus.Error;
 
     public bool CanAcceptDrop => _host.CanDropCameras;
+
+    internal int PlayRequestVersion { get; private set; }
+
+    internal WriteableBitmap? ZoomFrame { get; private set; }
 
     public VideoTileViewModel(LibVLC libVlc, int index, ITileHost host)
     {
@@ -243,6 +300,10 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
         {
             ApplyDisplayAspectRatio();
         }
+        else if (IsZoomed && _media is not null)
+        {
+            RestoreZoom();
+        }
     }
 
     /// <summary>
@@ -255,21 +316,10 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        var ratio = DisplayAspectRatio;
+        SetAspectRatio(_player, DisplayAspectRatio);
 
-        if (_player.AspectRatio == ratio)
-        {
-            return;
-        }
-
-        var player = _player;
-
-        _ = _operations.RunAsync(() => player.AspectRatio = ratio);
-    }
-
-    internal int ReservePlayRequest()
-    {
-        return ++PlayRequestVersion;
+        // Playing may precede the first video track. The progress tick retries once its size is known.
+        RestoreZoom();
     }
 
     public void ShowLoading()
@@ -310,7 +360,7 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        if (isPlayingCamera)
+        if (isPlayingCamera && _zoomRenderer is null)
         {
             // Another stream of the same camera: keep showing the current picture until the new one is ready.
             BeginSwitch(request);
@@ -322,6 +372,7 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
 
         if (!Equals(Camera, camera))
         {
+            ResetZoom();
             _softwareFallback = false;
 
             _displayGeometry.Reset(request.AspectRatio);
@@ -377,19 +428,6 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
         }
     }
 
-    internal async Task ReleaseHiddenStreamAsync()
-    {
-        if (IsVisibleInGrid)
-        {
-            return;
-        }
-
-        ReleaseHiddenStream();
-        // An opening already in flight must also finish its stale-source cleanup.
-        await Task.WhenAll(_openings.ToArray());
-        await _operations.WhenIdle;
-    }
-
     /// <summary>
     /// Updates the camera name shown in the header without restarting the stream.
     /// </summary>
@@ -419,6 +457,7 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
 
         Camera = null;
 
+        ResetZoom();
         _displayGeometry.Reset();
 
         CameraName = null;
@@ -467,6 +506,40 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
         _disposal ??= DisposeCoreAsync();
     }
 
+    internal Rect GetPictureBounds(Size viewport)
+    {
+        return DisplayedZoom(_zoom).PictureBounds(viewport, DisplayAspectRatio);
+    }
+
+    internal void ZoomTo(Rect picture, Rect selection)
+    {
+        var displayed = DisplayedZoom(_zoom);
+        var selected = displayed.Select(picture, selection);
+
+        if (selected != displayed)
+        {
+            ApplyZoom(selected, updateCenter: true);
+        }
+    }
+
+    internal int ReservePlayRequest()
+    {
+        return ++PlayRequestVersion;
+    }
+
+    internal async Task ReleaseHiddenStreamAsync()
+    {
+        if (IsVisibleInGrid)
+        {
+            return;
+        }
+
+        ReleaseHiddenStream();
+        // An opening already in flight must also finish its stale-source cleanup.
+        await Task.WhenAll(_openings.ToArray());
+        await _operations.WhenIdle;
+    }
+
     private static string? ReadNaturalAspectRatio(MediaPlayer player, VideoMedia? media)
     {
         if (media is not null)
@@ -488,14 +561,473 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
             }
         }
 
-        uint width = 0, height = 0;
+        uint width = 0;
+        uint height = 0;
 
         return player.Size(0, ref width, ref height) ? VideoDisplayGeometry.FromDimensions(width, height) : null;
+    }
+
+    private static PixelSize ReadPlayerSize(MediaPlayer player)
+    {
+        uint width = 0;
+        uint height = 0;
+
+        if (!player.Size(0, ref width, ref height) || width > int.MaxValue || height > int.MaxValue)
+        {
+            return default;
+        }
+
+        return new PixelSize((int)width, (int)height);
+    }
+
+    // Size of the decoded stream itself, unaffected by the fixed format of the software output.
+    private static PixelSize ReadTrackSize(VideoMedia media)
+    {
+        foreach (var track in media.Media.Tracks)
+        {
+            if (track.TrackType != TrackType.Video)
+            {
+                continue;
+            }
+
+            var video = track.Data.Video;
+
+            if (video.Width > 0 && video.Height > 0 && video.Width <= int.MaxValue && video.Height <= int.MaxValue)
+            {
+                return new PixelSize((int)video.Width, (int)video.Height);
+            }
+        }
+
+        return default;
     }
 
     private static bool HasVideoSurface(MediaPlayer player)
     {
         return player.NsObject != IntPtr.Zero || player.Hwnd != IntPtr.Zero || player.XWindow != 0;
+    }
+
+    partial void OnIsZoomEnabledChanged(bool value)
+    {
+        if (!value)
+        {
+            ResetZoom();
+        }
+    }
+
+    private VideoZoom DisplayedZoom(VideoZoom selection)
+    {
+        return selection.ExpandToFill(new Size(VideoWidth, VideoHeight), DisplayAspectRatio);
+    }
+
+    [RelayCommand]
+    private void ZoomIn()
+    {
+        if (IsZoomed)
+        {
+            ApplyZoom(_zoom.ScaleAround(_zoomCenter, ZoomStep));
+        }
+    }
+
+    [RelayCommand]
+    private void ZoomOut()
+    {
+        if (IsZoomed)
+        {
+            ApplyZoom(_zoom.ScaleAround(_zoomCenter, 1 / ZoomStep));
+        }
+    }
+
+    private void ApplyZoom(VideoZoom zoom, bool updateCenter = false)
+    {
+        if (_isDisposed || !CanZoom || _media is null || zoom == _zoom)
+        {
+            return;
+        }
+
+        var displayed = DisplayedZoom(zoom);
+
+        if (displayed == VideoZoom.FullFrame)
+        {
+            ResetZoom();
+
+            return;
+        }
+
+        if (IsBelowMinimumSize(zoom, displayed))
+        {
+            return;
+        }
+
+        if (updateCenter)
+        {
+            _zoomCenter = zoom.Region.Center;
+        }
+
+        _zoom = zoom;
+        OnPropertyChanged(nameof(IsZoomed));
+
+        if (_zoomRenderer is { } renderer)
+        {
+            IsAiLoading = IsFsrcnn;
+            renderer.Update(displayed, _zoomEffect);
+
+            return;
+        }
+
+        RestoreZoom();
+    }
+
+    // Zooming in stops before the displayed crop becomes narrower than two source pixels.
+    private bool IsBelowMinimumSize(VideoZoom zoom, VideoZoom displayed)
+    {
+        if (!ZoomRenderer.CanRender(_videoSize))
+        {
+            return false;
+        }
+
+        var tooNarrow = displayed.Region.Width * _videoSize.Width < 2 && zoom.Region.Width < _zoom.Region.Width;
+        var tooLow = displayed.Region.Height * _videoSize.Height < 2 && zoom.Region.Height < _zoom.Region.Height;
+
+        return tooNarrow || tooLow;
+    }
+
+    [RelayCommand]
+    private void ToggleZoomEffect(ZoomEffect mode)
+    {
+        if (_isDisposed || !CanZoom || !IsZoomed || _media is null || _request is null)
+        {
+            return;
+        }
+
+        SetZoomEffect(mode == _zoomEffect ? ZoomEffect.None : mode);
+
+        if (_zoomRenderer is { } renderer)
+        {
+            renderer.Update(DisplayedZoom(_zoom), _zoomEffect);
+
+            return;
+        }
+
+        if (_zoomEffect != ZoomEffect.None)
+        {
+            StartZoomRenderer();
+        }
+    }
+
+    /// <summary>
+    /// VLC chooses its video output when playback starts. Reopen once, then switch algorithms
+    /// on the same decoded frames without another camera connection.
+    /// </summary>
+    private async void StartZoomRenderer()
+    {
+        if (_isStartingZoomRenderer)
+        {
+            return;
+        }
+
+        _isStartingZoomRenderer = true;
+
+        var version = _streamVersion;
+        var nativePlayer = _player;
+        MediaPlayer? softwarePlayer = null;
+        ZoomRenderer? renderer = null;
+
+        try
+        {
+            if (!ZoomRenderer.CanRender(_videoSize))
+            {
+                var size = await _operations.RunAsync(() => ReadPlayerSize(nativePlayer));
+
+                if (_zoomRenderer is null && nativePlayer == _player)
+                {
+                    _videoSize = size;
+                }
+            }
+
+            var frameSize = _videoSize;
+
+            if (ZoomRenderer.CanRender(frameSize))
+            {
+                (softwarePlayer, renderer) = await _operations.RunAsync(() =>
+                {
+                    var player = CreatePlayer(_libVlc);
+
+                    return (player, new ZoomRenderer(player, frameSize, OnZoomFramePresented, OnAiFailed));
+                });
+            }
+
+            if (renderer is null || softwarePlayer is null || _isDisposed || version != _streamVersion
+                || nativePlayer != _player || _zoomRenderer is not null || _media is null)
+            {
+                AbandonZoomRenderer(softwarePlayer, renderer);
+
+                return;
+            }
+
+            if (!IsZoomed || !CanZoom || _zoomEffect == ZoomEffect.None)
+            {
+                AbandonZoomRenderer(softwarePlayer, renderer);
+                SetZoomEffect(ZoomEffect.None);
+
+                return;
+            }
+
+            var trackSize = _trackSize;
+            var effect = _zoomEffect;
+
+            StopPlayer();
+
+            _nativePlayer = _player;
+            _player = softwarePlayer;
+            _zoomRenderer = renderer;
+            _videoSize = frameSize;
+            _zoomTrackSize = trackSize;
+            _resumeZoomEffect = ZoomEffect.None;
+
+            SetZoomEffect(effect);
+            renderer.Update(DisplayedZoom(_zoom), effect);
+            StartPlayback();
+        }
+        catch (Exception exception)
+        {
+            AbandonZoomRenderer(softwarePlayer, renderer);
+            UnhandledExceptionLogger.Log("Start zoom renderer", exception);
+        }
+        finally
+        {
+            _isStartingZoomRenderer = false;
+        }
+    }
+
+    private void AbandonZoomRenderer(MediaPlayer? softwarePlayer, ZoomRenderer? renderer)
+    {
+        renderer?.Dispose();
+
+        if (softwarePlayer is not null)
+        {
+            _ = _operations.RunAsync(softwarePlayer.Dispose);
+        }
+
+        // The stream restarted meanwhile. Apply the selected effect once it plays again.
+        if (_zoomRenderer is null && _zoomEffect != ZoomEffect.None && IsZoomed)
+        {
+            _resumeZoomEffect = _zoomEffect;
+            SetZoomEffect(ZoomEffect.None);
+        }
+    }
+
+    private void ResumeZoomEffect()
+    {
+        if (_resumeZoomEffect == ZoomEffect.None || _zoomRenderer is not null || _isStartingZoomRenderer
+            || Status != TileStatus.Playing || !IsZoomed || !CanZoom)
+        {
+            return;
+        }
+
+        var effect = _resumeZoomEffect;
+
+        _resumeZoomEffect = ZoomEffect.None;
+        SetZoomEffect(effect);
+        StartZoomRenderer();
+    }
+
+    // The software output has a fixed frame size. Rebuild it when the stream's resolution changes.
+    private void RestartZoomEffect()
+    {
+        StopPlayer();
+
+        _isStartPending = true;
+        Status = TileStatus.Connecting;
+
+        QueuePendingStart();
+    }
+
+    private void OnZoomFramePresented(WriteableBitmap frame, bool preview)
+    {
+        IsAiLoading = preview;
+        ZoomFrame = frame;
+
+        OnPropertyChanged(nameof(ZoomFrame));
+    }
+
+    private void OnAiFailed()
+    {
+        SetZoomEffect(ZoomEffect.None);
+
+        IsAiUnavailable = true;
+
+        _zoomRenderer?.Update(DisplayedZoom(_zoom), _zoomEffect);
+    }
+
+    private void SetZoomEffect(ZoomEffect mode)
+    {
+        _zoomEffect = mode;
+        IsAiLoading = IsFsrcnn;
+        IsAiUnavailable = false;
+
+        OnPropertyChanged(nameof(IsLaplacian));
+        OnPropertyChanged(nameof(IsUnsharpMask));
+        OnPropertyChanged(nameof(IsThreshold));
+        OnPropertyChanged(nameof(IsFsrcnn));
+    }
+
+    [RelayCommand]
+    private void ResetZoom()
+    {
+        _resumeZoomEffect = ZoomEffect.None;
+
+        if (_isDisposed || !IsZoomed)
+        {
+            return;
+        }
+
+        _zoom = VideoZoom.FullFrame;
+        OnPropertyChanged(nameof(IsZoomed));
+
+        if (_zoomRenderer is null)
+        {
+            SetZoomEffect(ZoomEffect.None);
+            SetCrop(_player, string.Empty);
+
+            return;
+        }
+
+        StopPlayer();
+
+        _resumeZoomEffect = ZoomEffect.None;
+        _isStartPending = true;
+        Status = TileStatus.Connecting;
+
+        QueuePendingStart();
+    }
+
+    private void RestoreZoom()
+    {
+        if (_zoomRenderer is { } renderer)
+        {
+            renderer.Update(DisplayedZoom(_zoom), _zoomEffect);
+
+            return;
+        }
+
+        if (!IsZoomed)
+        {
+            return;
+        }
+
+        if (!ZoomRenderer.CanRender(_videoSize))
+        {
+            RefreshVideoSize();
+
+            return;
+        }
+
+        var geometry = DisplayedZoom(_zoom).CropGeometry((uint)_videoSize.Width, (uint)_videoSize.Height);
+
+        SetCrop(_player, geometry);
+    }
+
+    /// <summary>Reads the picture size off the UI thread and applies the zoom once it is known.</summary>
+    private async void RefreshVideoSize()
+    {
+        if (_isReadingVideoSize)
+        {
+            return;
+        }
+
+        _isReadingVideoSize = true;
+
+        var player = _player;
+        var version = _streamVersion;
+
+        try
+        {
+            var size = await _operations.RunAsync(() => ReadPlayerSize(player));
+
+            if (_isDisposed || version != _streamVersion || player != _player || _zoomRenderer is not null
+                || !ZoomRenderer.CanRender(size))
+            {
+                return;
+            }
+
+            _videoSize = size;
+
+            RestoreZoom();
+        }
+        catch (Exception exception)
+        {
+            UnhandledExceptionLogger.Log("Read video size", exception);
+        }
+        finally
+        {
+            _isReadingVideoSize = false;
+        }
+    }
+
+    /// <summary>Stores a size sampled on the VLC queue for the current player.</summary>
+    private void UpdateVideoSize(PixelSize playerSize, PixelSize trackSize)
+    {
+        if (_zoomRenderer is null)
+        {
+            if (ZoomRenderer.CanRender(playerSize))
+            {
+                _videoSize = playerSize;
+            }
+
+            if (trackSize != default)
+            {
+                _trackSize = trackSize;
+            }
+
+            ResumeZoomEffect();
+
+            return;
+        }
+
+        if (trackSize == default)
+        {
+            return;
+        }
+
+        if (_zoomTrackSize == default)
+        {
+            _zoomTrackSize = trackSize;
+        }
+        else if (trackSize != _zoomTrackSize)
+        {
+            RestartZoomEffect();
+        }
+    }
+
+    private void SetAspectRatio(MediaPlayer player, string? ratio)
+    {
+        if (_displayStates.GetOrCreateValue(player).ChangeAspectRatio(ratio))
+        {
+            _ = _operations.RunAsync(() => player.AspectRatio = ratio);
+        }
+    }
+
+    private void SetCrop(MediaPlayer player, string geometry)
+    {
+        if (_displayStates.GetOrCreateValue(player).ChangeCropGeometry(geometry))
+        {
+            _ = _operations.RunAsync(() => player.CropGeometry = geometry);
+        }
+    }
+
+    // Called before queuing the start, which resets both values on the VLC queue in the same order.
+    private void MarkDisplayReset(MediaPlayer player, string? ratio)
+    {
+        var state = _displayStates.GetOrCreateValue(player);
+
+        state.ChangeAspectRatio(ratio);
+        state.ChangeCropGeometry(string.Empty);
+    }
+
+    // A skipped start leaves the player's values unknown, so the next change is always applied.
+    private void ForgetDisplayState(MediaPlayer player)
+    {
+        _displayStates.Remove(player);
     }
 
     private void QueuePendingStart()
@@ -674,7 +1206,7 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
         var player = _player;
         var version = ++_streamVersion;
         var withAudio = IsAudioEnabled;
-        var hardware = VideoPlayerFactory.UseHardwareDecoding && !_softwareFallback;
+        var hardware = _zoomRenderer is null && VideoPlayerFactory.UseHardwareDecoding && !_softwareFallback;
         Status = TileStatus.Connecting;
         StatusText = string.Empty;
         ErrorDetails = null;
@@ -699,6 +1231,9 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
             _isAspectRatioReported = false;
             _lastDisplayedFrames = 0;
             _lastFrameAt = Stopwatch.GetTimestamp();
+
+            MarkDisplayReset(player, ratio);
+
             var started = await _operations.RunAsync(() =>
             {
                 if (_isDisposed || version != _streamVersion)
@@ -707,6 +1242,7 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
                 }
 
                 player.EnableHardwareDecoding = hardware;
+                player.CropGeometry = string.Empty;
                 player.AspectRatio = ratio;
                 player.Mute = !withAudio;
 
@@ -715,6 +1251,8 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
 
             if (_isDisposed || version != _streamVersion)
             {
+                ForgetDisplayState(player);
+
                 return;
             }
 
@@ -726,7 +1264,7 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
             }
 
             _progressTimer.Start();
-            OnPlayerPlaying(player);
+            QueuePlayerEvent(player, VLCState.Playing);
         }
         catch (Exception exception)
         {
@@ -749,6 +1287,31 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
         _media = null;
 
         StopMedia(_player, media);
+
+        _videoSize = default;
+        _trackSize = default;
+
+        if (_nativePlayer is not { } native)
+        {
+            return;
+        }
+
+        var softwarePlayer = _player;
+
+        _player = native;
+        _nativePlayer = null;
+        ZoomFrame = null;
+        OnPropertyChanged(nameof(ZoomFrame));
+
+        _zoomRenderer?.Dispose();
+        _zoomRenderer = null;
+        _zoomTrackSize = default;
+
+        // A restart with the same camera and zoom (reconnect, stream change, new resolution) applies the effect again.
+        _resumeZoomEffect = _zoomEffect;
+        SetZoomEffect(ZoomEffect.None);
+
+        _ = _operations.RunAsync(softwarePlayer.Dispose);
     }
 
     private void HandleFailure(string message, Exception? exception = null)
@@ -774,9 +1337,9 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
         var player = VideoPlayerFactory.Create(libVlc);
 
         // LibVLCSharp does not pass the player as the event sender, so each player gets its own handlers.
-        player.Playing += (_, _) => OnPlayerPlaying(player);
-        player.EncounteredError += (_, _) => OnPlayerError(player);
-        player.EndReached += (_, _) => OnPlayerEndReached(player);
+        player.Playing += (_, _) => QueuePlayerEvent(player, VLCState.Playing);
+        player.EncounteredError += (_, _) => QueuePlayerEvent(player, VLCState.Error);
+        player.EndReached += (_, _) => QueuePlayerEvent(player, VLCState.Ended);
 
         return player;
     }
@@ -803,13 +1366,6 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
         var version = _switchVersion;
         var player = InactivePlayer;
 
-        if (!HasVideoSurface(player))
-        {
-            ReportSwitchFailure(Localizer.Text("Tile_SwitchFailed"));
-
-            return;
-        }
-
         _switchRequest = request;
         var hardware = VideoPlayerFactory.UseHardwareDecoding && !_softwareFallback;
         var withAudio = IsAudioEnabled;
@@ -820,6 +1376,21 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
 
         try
         {
+            var hasSurface = await _operations.RunAsync(() => HasVideoSurface(player));
+
+            if (_isDisposed || version != _switchVersion)
+            {
+                return;
+            }
+
+            if (!hasSurface)
+            {
+                CancelSwitch();
+                ReportSwitchFailure(Localizer.Text("Tile_SwitchFailed"));
+
+                return;
+            }
+
             var media = await _operations.RunAsync(() => VideoMedia.Create(_libVlc, request.Source,
                 request.Username, request.Password, request.NetworkCachingMs, withAudio, request.MaxFrameRate));
 
@@ -831,6 +1402,9 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
             }
 
             _switchMedia = media;
+
+            MarkDisplayReset(player, ratio);
+
             var started = await _operations.RunAsync(() =>
             {
                 if (_isDisposed || version != _switchVersion)
@@ -839,6 +1413,7 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
                 }
 
                 player.EnableHardwareDecoding = hardware;
+                player.CropGeometry = string.Empty;
                 player.Mute = !withAudio;
                 player.AspectRatio = ratio;
 
@@ -847,6 +1422,8 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
 
             if (_isDisposed || version != _switchVersion)
             {
+                ForgetDisplayState(player);
+
                 return;
             }
 
@@ -877,14 +1454,12 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
     /// <summary>
     /// Tells the host the proportions of a playing main stream, once its picture size is known.
     /// </summary>
-    private void ReportAspectRatio()
+    private void ReportAspectRatio(string? aspectRatio)
     {
         if (_media is null || _isAspectRatioReported || Camera is null || _request?.StreamType != StreamType.Main)
         {
             return;
         }
-
-        var aspectRatio = ReadNaturalAspectRatio(_player, _media);
 
         if (aspectRatio is null)
         {
@@ -896,73 +1471,113 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
         _host.ReportMainAspectRatio(Camera, aspectRatio);
     }
 
-    private void PreserveDisplayGeometry()
+    private void PreserveDisplayGeometry(string? naturalRatio = null)
     {
         if (_media is null)
         {
             return;
         }
 
-        if (_displayGeometry.AspectRatio is null)
-        {
-            _displayGeometry.Learn(ReadNaturalAspectRatio(_player, _media));
-        }
+        _displayGeometry.Learn(naturalRatio);
 
         if (DisplayAspectRatio is not null)
         {
             ApplyDisplayAspectRatio();
         }
+        else
+        {
+            RestoreZoom();
+        }
     }
 
-    private void OnSwitchTick(object? sender, EventArgs e)
+    private async void OnSwitchTick(object? sender, EventArgs e)
     {
-        if (_retiringPlayer is not null)
+        // The timer can fire again while VLC is busy. Keep at most one sample in flight.
+        if (_checkingSwitch || _isDisposed)
         {
-            // Visibility changes map native windows asynchronously. Leave the old surface
-            // playing underneath until the incoming one has presented another picture.
-            var elapsed = Stopwatch.GetElapsedTime(_handoverStartedAt);
+            return;
+        }
 
-            if (_isDisposed || (elapsed >= SurfaceHandoverDelay && _media is not null
-                    && _media.Media.Statistics.DisplayedPictures > _handoverDisplayedFrames))
+        _checkingSwitch = true;
+
+        var version = _switchVersion;
+
+        try
+        {
+            if (_retiringPlayer is not null && _media is { } current)
             {
-                ReleaseRetiringPlayer();
+                if (Stopwatch.GetElapsedTime(_handoverStartedAt) < SurfaceHandoverDelay)
+                {
+                    return;
+                }
+
+                var displayed = await _operations.RunAsync(() => current.Media.Statistics.DisplayedPictures);
+
+                if (_isDisposed || version != _switchVersion || current != _media)
+                {
+                    return;
+                }
+
+                if (displayed > _handoverDisplayedFrames)
+                {
+                    ReleaseRetiringPlayer();
+                    _switchTimer.Stop();
+                }
+                else if (Stopwatch.GetElapsedTime(_handoverStartedAt) >= SurfaceHandoverTimeout)
+                {
+                    RestoreRetiringPlayer();
+                }
+
+                return;
+            }
+
+            if (_switchMedia is not { } media || _switchRequest is null)
+            {
                 _switchTimer.Stop();
+
+                return;
             }
-            else if (elapsed >= SurfaceHandoverTimeout)
+
+            var player = InactivePlayer;
+            var sample = await _operations.RunAsync(() =>
             {
-                RestoreRetiringPlayer();
+                var state = player.State;
+                var frames = media.Media.Statistics.DisplayedPictures;
+                var ratio = state == VLCState.Playing && frames > 0 ? ReadNaturalAspectRatio(player, media) : null;
+                var size = ratio is null ? default : ReadPlayerSize(player);
+                var track = ratio is null ? default : ReadTrackSize(media);
+
+                return (state, frames, ratio, size, track);
+            });
+
+            if (_isDisposed || version != _switchVersion || media != _switchMedia)
+            {
+                return;
             }
 
-            return;
+            if (sample.state is VLCState.Error or VLCState.Ended || Stopwatch.GetElapsedTime(_switchStartedAt) > SwitchTimeout)
+            {
+                var message = media.ErrorMessage ?? Localizer.Text("Tile_SwitchFailed");
+
+                CancelSwitch();
+                ReportSwitchFailure(message);
+            }
+            else if (sample.ratio is not null)
+            {
+                CompleteSwitch(sample.frames, sample.ratio, sample.size, sample.track);
+            }
         }
-
-        if (_switchMedia is null || _switchRequest is null || _isDisposed)
+        catch (Exception exception)
         {
-            _switchTimer.Stop();
-
-            return;
+            if (!_isDisposed && version == _switchVersion)
+            {
+                CancelSwitch();
+                ReportSwitchFailure(exception.Message, exception);
+            }
         }
-
-        var player = InactivePlayer;
-
-        if (player.State is VLCState.Error or VLCState.Ended || Stopwatch.GetElapsedTime(_switchStartedAt) > SwitchTimeout)
+        finally
         {
-            // A failed upgrade must not replace the working picture with a blank stream.
-            var message = _switchMedia.ErrorMessage ?? Localizer.Text("Tile_SwitchFailed");
-
-            CancelSwitch();
-            ReportSwitchFailure(message);
-
-            return;
-        }
-
-        var stats = _switchMedia.Media.Statistics;
-        // Decoding or Playing alone does not mean the renderer has a picture to reveal.
-        var isReady = player.State == VLCState.Playing && stats.DisplayedPictures >= 1;
-
-        if (isReady && ReadNaturalAspectRatio(player, _switchMedia) is not null)
-        {
-            CompleteSwitch();
+            _checkingSwitch = false;
         }
     }
 
@@ -973,7 +1588,7 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
         DeviceOperationErrors.Report($"Switch video stream: {Header}", exception ?? new DeviceCommunicationException(message));
     }
 
-    private void CompleteSwitch()
+    private void CompleteSwitch(int frames, string naturalRatio, PixelSize playerSize, PixelSize trackSize)
     {
         var oldPlayer = _player;
         var oldMedia = _media;
@@ -988,16 +1603,19 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
         _retiringMedia = oldMedia;
         _retiringRequest = oldRequest;
         _handoverStartedAt = Stopwatch.GetTimestamp();
-        _handoverDisplayedFrames = _media!.Media.Statistics.DisplayedPictures;
+        _handoverDisplayedFrames = frames;
+        _videoSize = default;
+        _trackSize = default;
 
+        UpdateVideoSize(playerSize, trackSize);
         SetMute(_player, !IsAudioEnabled);
-        PreserveDisplayGeometry();
+        PreserveDisplayGeometry(naturalRatio);
 
         _isAspectRatioReported = false;
         _lastDisplayedFrames = 0;
         _lastFrameAt = Stopwatch.GetTimestamp();
 
-        ReportAspectRatio();
+        ReportAspectRatio(naturalRatio);
         OnPropertyChanged(nameof(IsPrimaryPlayerActive));
         // Always map the incoming surface first. Hiding the outgoing surface is a
         // separate timer step, after layout and native painting have had time to run.
@@ -1045,7 +1663,17 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
         _lastFrameAt = Stopwatch.GetTimestamp();
         _isAspectRatioReported = false;
 
+        _videoSize = default;
+        _trackSize = default;
+
         SetMute(_player, !IsAudioEnabled);
+        PreserveDisplayGeometry();
+
+        if (!IsZoomed)
+        {
+            SetCrop(_player, string.Empty);
+        }
+
         OnPropertyChanged(nameof(IsPrimaryPlayerActive));
         OnPropertyChanged(nameof(IsPrimaryViewVisible));
         OnPropertyChanged(nameof(IsSecondaryViewVisible));
@@ -1092,6 +1720,7 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
         OnPropertyChanged(nameof(OverlayText));
+        OnPropertyChanged(nameof(HeaderTip));
     }
 
     private void OnReconnectTick(object? sender, EventArgs e)
@@ -1107,91 +1736,142 @@ public sealed partial class VideoTileViewModel : ViewModelBase, IDisposable
         StartPlayback();
     }
 
-    private void OnProgressTick(object? sender, EventArgs e)
+    private async void OnProgressTick(object? sender, EventArgs e)
     {
-        if (_media is null || _request is null || _isDisposed || !IsVisibleInGrid || !_isViewReady)
+        if (_checkingProgress || _media is not { } media || _request is null || _isDisposed || !IsVisibleInGrid || !_isViewReady)
         {
             return;
         }
 
-        PreserveDisplayGeometry();
-        ReportAspectRatio();
+        _checkingProgress = true;
 
-        var stats = _media.Media.Statistics;
+        var player = _player;
+        var readRatio = _displayGeometry.AspectRatio is null || (!_isAspectRatioReported && _request.StreamType == StreamType.Main);
 
-        if (stats.DisplayedPictures != _lastDisplayedFrames)
+        try
         {
-            _lastDisplayedFrames = stats.DisplayedPictures;
-            _lastFrameAt = Stopwatch.GetTimestamp();
+            var sample = await _operations.RunAsync(() =>
+                (media.Media.Statistics, Ratio: readRatio ? ReadNaturalAspectRatio(player, media) : null,
+                    Size: ReadPlayerSize(player), Track: ReadTrackSize(media)));
 
-            return;
-        }
-
-        if (Stopwatch.GetElapsedTime(_lastFrameAt) < TimeSpan.FromSeconds(15))
-        {
-            return;
-        }
-
-        // VLC can remain in Playing with a stalled hardware decoder and never raise an error.
-        UnhandledExceptionLogger.Log(
-            $"Video stalled: {Header}; stream={_request.StreamType}; decoded={stats.DecodedVideo}; displayed={stats.DisplayedPictures}; lost={stats.LostPictures}; software={_softwareFallback}", null);
-        StopPlayer();
-
-        if (!_softwareFallback && stats.DecodedVideo > 0)
-        {
-            _softwareFallback = true;
-            _isStartPending = true;
-
-            QueuePendingStart();
-        }
-        else
-        {
-            HandleFailure(Localizer.Text("Tile_Stalled"));
-        }
-    }
-
-    // LibVLC raises events on its own threads - marshal them to the UI thread.
-    private void OnPlayerPlaying(MediaPlayer sender)
-    {
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (_media is null || !ReferenceEquals(sender, _player) || _request is null || _isDisposed || _isStartPending
-                || !_isViewReady || _player.State != VLCState.Playing)
+            if (_isDisposed || media != _media || _request is null || !IsVisibleInGrid || !_isViewReady || !_progressTimer.IsEnabled)
             {
                 return;
             }
 
-            SetMute(_player, !IsAudioEnabled);
-            PreserveDisplayGeometry();
+            UpdateVideoSize(sample.Size, sample.Track);
+
+            if (_isDisposed || media != _media)
+            {
+                return;
+            }
+
+            PreserveDisplayGeometry(sample.Ratio);
+            ReportAspectRatio(sample.Ratio);
+
+            var stats = sample.Statistics;
+
+            if (stats.DisplayedPictures != _lastDisplayedFrames)
+            {
+                _lastDisplayedFrames = stats.DisplayedPictures;
+                _lastFrameAt = Stopwatch.GetTimestamp();
+
+                return;
+            }
+
+            if (Stopwatch.GetElapsedTime(_lastFrameAt) < TimeSpan.FromSeconds(15))
+            {
+                return;
+            }
+
+            // VLC can remain in Playing with a stalled hardware decoder and never raise an error.
+            UnhandledExceptionLogger.Log(
+                $"Video stalled: {Header}; stream={_request.StreamType}; decoded={stats.DecodedVideo}; displayed={stats.DisplayedPictures}; lost={stats.LostPictures}; software={_softwareFallback}", null);
+            StopPlayer();
+
+            if (!_softwareFallback && stats.DecodedVideo > 0)
+            {
+                _softwareFallback = true;
+                _isStartPending = true;
+
+                QueuePendingStart();
+            }
+            else
+            {
+                HandleFailure(Localizer.Text("Tile_Stalled"));
+            }
+        }
+        catch (Exception exception)
+        {
+            if (!_isDisposed && media == _media)
+            {
+                HandleFailure(exception.Message, exception);
+            }
+        }
+        finally
+        {
+            _checkingProgress = false;
+        }
+    }
+
+    // Native callbacks may arrive during Stop or after the player has been reused.
+    private void QueuePlayerEvent(MediaPlayer player, VLCState expected)
+    {
+        Dispatcher.UIThread.Post(() => _ = HandlePlayerEventAsync(player, expected), DispatcherPriority.Background);
+    }
+
+    private async Task HandlePlayerEventAsync(MediaPlayer player, VLCState expected)
+    {
+        if (_isDisposed || player != _player || _media is not { } media || _isStartPending || !_isViewReady)
+        {
+            return;
+        }
+
+        try
+        {
+            var sample = await _operations.RunAsync(() =>
+            {
+                var state = player.State;
+                var isPlaying = state == VLCState.Playing;
+                var ratio = isPlaying ? ReadNaturalAspectRatio(player, media) : null;
+                var size = isPlaying ? ReadPlayerSize(player) : default;
+                var track = isPlaying ? ReadTrackSize(media) : default;
+
+                return (state, ratio, size, track);
+            });
+
+            if (_isDisposed || media != _media || player != _player || sample.state != expected || !_isViewReady)
+            {
+                return;
+            }
+
+            if (expected != VLCState.Playing)
+            {
+                var fallback = Localizer.Text(expected == VLCState.Error ? "Tile_CannotPlay" : "Tile_Interrupted");
+
+                HandleFailure(media.ErrorMessage ?? fallback);
+
+                return;
+            }
+
+            SetMute(player, !IsAudioEnabled);
+            PreserveDisplayGeometry(sample.ratio);
 
             Status = TileStatus.Playing;
 
-            ReportAspectRatio();
+            ReportAspectRatio(sample.ratio);
 
             StatusText = string.Empty;
             ErrorDetails = null;
-        });
-    }
 
-    private void OnPlayerError(MediaPlayer sender)
-    {
-        Dispatcher.UIThread.Post(() =>
+            UpdateVideoSize(sample.size, sample.track);
+        }
+        catch (Exception exception)
         {
-            if (ReferenceEquals(sender, _player) && _media is not null && !_isStartPending && _isViewReady && _player.State == VLCState.Error)
+            if (!_isDisposed && media == _media)
             {
-                HandleFailure(_media.ErrorMessage ?? Localizer.Text("Tile_CannotPlay"));
+                HandleFailure(exception.Message, exception);
             }
-        });
-    }
-
-    private void OnPlayerEndReached(MediaPlayer sender)
-    {
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (ReferenceEquals(sender, _player) && _media is not null && !_isStartPending && _isViewReady && _player.State == VLCState.Ended)
-            {
-                HandleFailure(_media.ErrorMessage ?? Localizer.Text("Tile_Interrupted"));
-            }
-        });
+        }
     }
 }

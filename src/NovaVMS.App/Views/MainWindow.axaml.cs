@@ -141,12 +141,6 @@ public partial class MainWindow : Window
             WindowState = WindowState.Normal;
             e.Handled = true;
         }
-        else if (e.Key == Key.Escape && DataContext is MainWindowViewModel viewModel && viewModel.Live.IsMaximized)
-        {
-            viewModel.Live.RestoreLayout();
-
-            e.Handled = true;
-        }
 
         base.OnKeyDown(e);
     }

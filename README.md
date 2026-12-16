@@ -7,7 +7,18 @@ and control of IP cameras and network video recorders (NVR/DVR). The user interf
 ## Features
 
 - **Live view** – standard and widescreen layouts with up to 64 cameras, drag and drop cameras from the resource tree onto tiles,
-  stream selection (main / sub / automatic).
+  stream selection (main / sub / automatic). Double-click a tile to maximize it and press **Esc** to restore the previous split.
+  In a maximized tile or a single-camera layout, drag over the live picture to zoom in on a region.
+  The view includes neighboring parts of the picture to fill the window while keeping the entire selection visible.
+  Returning to a split restores the full frame and disables digital zoom.
+  Use the **+** and **−** magnifiers to adjust the zoom. Right-click or select **1×** to restore the full frame.
+  The three icons after **1×** sharpen edges (Laplacian), bring out fine detail (unsharp mask), or suppress
+  small variations while sharpening (thresholded mask). Click the active icon again for an unfiltered view.
+  Entering software processing and returning to native video briefly reopen the stream. Switching filters
+  keeps the same connection, and the selected filter returns after a reconnect or a stream change. Sharpening changes only the live preview.
+  The **AI** button enables FSRCNN ×2. Click it again to
+  compare with the original crop. The ordinary preview continues while a model loads. AI can introduce
+  false details and additional latency. See [model source and preview limits](src/NovaVMS.App/SuperResolution/README.md).
 - **Saved views** – create views from the live preview; camera placement, empty tiles and layout changes
   save automatically. The first saved view opens at startup. Right-click a view to rename or delete it,
   or a camera inside it to remove that camera from the view.
@@ -66,7 +77,7 @@ Upload both files to the same server directory. The version defaults to `Release
 newer than the installed version. It performs one framework-dependent Release publish with
 `PlatformTarget=AnyCPU`, without a runtime identifier or separate processor builds.
 Files are placed directly at the ZIP root, including the `updater` folder.
-The script excludes `hcnetsdk`, `libvlc`, and `runtimes` directories at every level, along with
+The script excludes `hcnetsdk`, `libvlc`, and `runtimes` directories (except native Windows ONNX dependencies), along with
 debug symbols, logs and user settings. These existing dependencies remain in place during updates.
 The target computer needs .NET 10 and native dependencies matching its process architecture;
 AnyCPU applies to managed assemblies. Native executable launchers follow the build host.

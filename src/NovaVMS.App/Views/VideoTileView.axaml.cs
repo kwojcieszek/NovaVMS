@@ -17,6 +17,9 @@ namespace NovaVMS.App.Views;
 /// </summary>
 public partial class VideoTileView : UserControl
 {
+    // Below this width the AI button shows only its icon.
+    private const double CompactControlsWidth = 400;
+
     private static readonly TimeSpan DefaultDoubleClickTime = TimeSpan.FromMilliseconds(500);
     private static readonly Size DefaultDoubleClickSize = new(4, 4);
 
@@ -26,6 +29,7 @@ public partial class VideoTileView : UserControl
 
     private PixelPoint _lastPressPosition;
     private IPointer? _lastPointer;
+    private (IPointer Pointer, Point Start, Rect Picture)? _zoomDrag;
     private VideoTileViewModel? _tile;
     private Window? _overlayWindow;
     private Window? _ownerWindow;
@@ -35,6 +39,11 @@ public partial class VideoTileView : UserControl
     {
         InitializeComponent();
         VideoHost.Children.Remove(VideoOverlay);
+
+        VideoOverlay.PointerMoved += OnZoomMoved;
+        VideoOverlay.PointerReleased += OnZoomReleased;
+        VideoOverlay.PointerCaptureLost += OnZoomCaptureLost;
+        VideoOverlay.SizeChanged += OnVideoOverlaySizeChanged;
 
         // The header belongs to the owner window; video input is captured at the overlay window root.
         HeaderButton.AddHandler(PointerPressedEvent, OnTilePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -60,6 +69,7 @@ public partial class VideoTileView : UserControl
 
         if (!ReferenceEquals(_tile, DataContext))
         {
+            CancelZoomDrag();
             ResetDoubleClick();
         }
 
@@ -77,6 +87,8 @@ public partial class VideoTileView : UserControl
 
         // The overlay is hosted in a separate window, so it does not inherit the data context.
         VideoOverlay.DataContext = DataContext;
+
+        UpdateFilteredImage();
 
         UpdateOverlayWindow();
 
@@ -123,8 +135,30 @@ public partial class VideoTileView : UserControl
         base.OnDetachedFromVisualTree(e);
     }
 
+    private static void ReleaseClickCapture(IPointer pointer, Control surface)
+    {
+        // Avalonia implicitly captures the mouse on press, even for a handled event.
+        // A hidden overlay can keep receiving other cameras' clicks if release is lost.
+        // Only a zoom drag needs capture beyond the press.
+        if (pointer.Type == PointerType.Mouse && pointer.Captured is Visual target
+            && (target == surface || surface.IsVisualAncestorOf(target)))
+        {
+            pointer.Capture(null);
+        }
+    }
+
     private void OnTilePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(VideoTileViewModel.ZoomFrame))
+        {
+            UpdateFilteredImage();
+        }
+
+        if (e.PropertyName == nameof(VideoTileViewModel.CanZoom) && _tile?.CanZoom == false)
+        {
+            CancelZoomDrag();
+        }
+
         if (e.PropertyName == nameof(VideoTileViewModel.IsVisibleInGrid))
         {
             UpdateOverlayWindow();
@@ -136,16 +170,34 @@ public partial class VideoTileView : UserControl
         }
     }
 
+    private void UpdateFilteredImage()
+    {
+        FilteredImage.Source = _tile?.ZoomFrame;
+        FilteredSurface.IsVisible = FilteredImage.Source is not null;
+
+        if (_tile?.ZoomFrame is null)
+        {
+            return;
+        }
+
+        var picture = _tile.GetPictureBounds(VideoOverlay.Bounds.Size);
+
+        FilteredImage.Width = picture.Width;
+        FilteredImage.Height = picture.Height;
+        // The same bitmap is rewritten for every frame.
+        FilteredImage.InvalidateVisual();
+    }
+
     private void UpdateSurfaceOrder()
     {
-        if (!OperatingSystem.IsWindows() || _tile is not { PrimaryPlayer: { } primary, SecondaryPlayer: { } secondary } tile)
+        if (!OperatingSystem.IsWindows() || _tile is not { IsVisibleInGrid: true } tile)
         {
             return;
         }
 
         NativeVideoSurfaceOrder.ShowInFront(
-            tile.IsPrimaryPlayerActive ? primary.Hwnd : secondary.Hwnd,
-            tile.IsPrimaryPlayerActive ? secondary.Hwnd : primary.Hwnd);
+            tile.IsPrimaryPlayerActive ? Video.SurfaceHandle : SecondaryVideo.SurfaceHandle,
+            tile.IsPrimaryPlayerActive ? SecondaryVideo.SurfaceHandle : Video.SurfaceHandle);
     }
 
     private void RestoreOverlayWindow()
@@ -174,7 +226,7 @@ public partial class VideoTileView : UserControl
             ShowActivated = false,
             ShowInTaskbar = false,
             CanResize = false,
-            Focusable = false,
+            Focusable = true,
             Content = VideoOverlay
         };
 
@@ -220,6 +272,7 @@ public partial class VideoTileView : UserControl
 
     private void CloseOverlayWindow()
     {
+        CancelZoomDrag();
         var overlay = _overlayWindow;
         _overlayWindow = null;
 
@@ -307,6 +360,7 @@ public partial class VideoTileView : UserControl
         {
             if (overlay.IsVisible)
             {
+                CancelZoomDrag();
                 ResetDoubleClick();
                 overlay.Hide();
             }
@@ -386,9 +440,32 @@ public partial class VideoTileView : UserControl
             return;
         }
 
-        if (e.GetCurrentPoint(null).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
+        if (e.Source is Visual source && ZoomControls.IsVisualAncestorOf(source))
         {
             ResetDoubleClick();
+
+            return;
+        }
+
+        var kind = e.GetCurrentPoint(null).Properties.PointerUpdateKind;
+
+        if (kind != PointerUpdateKind.LeftButtonPressed)
+        {
+            ResetDoubleClick();
+
+            if (sender == _overlayWindow && tile.CanZoom && kind == PointerUpdateKind.RightButtonPressed)
+            {
+                if (_zoomDrag is not null)
+                {
+                    CancelZoomDrag();
+                }
+                else
+                {
+                    tile.ResetZoomCommand.Execute(null);
+                }
+
+                e.Handled = true;
+            }
 
             return;
         }
@@ -411,6 +488,8 @@ public partial class VideoTileView : UserControl
         {
             // A third quick click starts a new double-click instead of toggling again.
             ResetDoubleClick();
+            ReleaseClickCapture(e.Pointer, surface);
+            surface.Focus();
             tile.ToggleMaximizeCommand.Execute(null);
         }
         else
@@ -420,9 +499,93 @@ public partial class VideoTileView : UserControl
             _lastPointer = e.Pointer;
 
             tile.SelectCommand.Execute(null);
+
+            if (sender == _overlayWindow && tile.CanZoom && e.Pointer.Type == PointerType.Mouse)
+            {
+                var start = e.GetPosition(VideoOverlay);
+                var picture = tile.GetPictureBounds(VideoOverlay.Bounds.Size);
+
+                if (picture.Contains(start))
+                {
+                    _zoomDrag = (e.Pointer, start, picture);
+                    e.Pointer.Capture(VideoOverlay);
+                    e.Handled = true;
+
+                    return;
+                }
+            }
+
+            ReleaseClickCapture(e.Pointer, surface);
         }
 
         e.Handled = true;
+    }
+
+    private void OnZoomMoved(object? sender, PointerEventArgs e)
+    {
+        if (_zoomDrag is not { } drag || e.Pointer != drag.Pointer)
+        {
+            return;
+        }
+
+        var selection = VideoZoom.SelectionBounds(drag.Picture, drag.Start, e.GetPosition(VideoOverlay));
+
+        ZoomSelection.IsVisible = selection != default;
+
+        if (ZoomSelection.IsVisible)
+        {
+            ResetDoubleClick();
+
+            Canvas.SetLeft(ZoomSelection, selection.X);
+            Canvas.SetTop(ZoomSelection, selection.Y);
+            ZoomSelection.Width = selection.Width;
+            ZoomSelection.Height = selection.Height;
+        }
+    }
+
+    private void OnZoomReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_zoomDrag is not { } drag || e.Pointer != drag.Pointer || e.InitialPressMouseButton != MouseButton.Left)
+        {
+            return;
+        }
+
+        var selection = VideoZoom.SelectionBounds(drag.Picture, drag.Start, e.GetPosition(VideoOverlay));
+
+        CancelZoomDrag();
+
+        if (selection != default)
+        {
+            ResetDoubleClick();
+            _tile?.ZoomTo(drag.Picture, selection);
+        }
+    }
+
+    private void CancelZoomDrag()
+    {
+        if (_zoomDrag is not { } drag)
+        {
+            return;
+        }
+
+        _zoomDrag = null;
+        ZoomSelection.IsVisible = false;
+
+        if (drag.Pointer.Captured == VideoOverlay)
+        {
+            drag.Pointer.Capture(null);
+        }
+    }
+
+    private void OnZoomCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        CancelZoomDrag();
+    }
+
+    private void OnVideoOverlaySizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        CancelZoomDrag();
+        ZoomControls.Classes.Set("compact", e.NewSize.Width < CompactControlsWidth);
     }
 
     private void ResetDoubleClick()

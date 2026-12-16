@@ -153,85 +153,6 @@ public sealed partial class LiveViewViewModel : ViewModelBase, ITileHost, IDispo
         }
     }
 
-    internal async Task ShowGroupAsync(string key, IReadOnlyList<CameraReference> cameras)
-    {
-        RememberSavedView();
-
-        ActiveSavedViewId = null;
-
-        if (_isShutDown || (ActiveGroup == key && _restoringGroup))
-        {
-            return;
-        }
-
-        if (ActiveGroup == key)
-        {
-            _groupCameras = cameras.ToArray();
-
-            await CheckGroupLayoutAsync();
-
-            if (_isShutDown || ActiveGroup != key)
-            {
-                return;
-            }
-
-            FillGroupSlots();
-
-            return;
-        }
-
-        RememberGroup();
-
-        var version = ++_groupVersion;
-        _restoringGroup = true;
-        ActiveGroup = key;
-        _groupCameras = cameras.ToArray();
-        var saved = _configuration.Current.GroupLiveViews.GetValueOrDefault(key)?.Copy();
-
-        try
-        {
-            // Invalidate old openings and clear their pictures before changing the grid geometry.
-            ClearTiles();
-
-            _emptySlots = saved?.EmptySlots.ToHashSet() ?? new();
-            MaximizedTile = null;
-
-            if (saved is not null)
-            {
-                SelectedLayout = GridLayoutOption.Find(saved.LayoutId, saved.LayoutCount);
-            }
-
-            await CheckGroupLayoutAsync();
-            await _layoutChange;
-
-            if (_isShutDown || version != _groupVersion)
-            {
-                return;
-            }
-
-            var slots = saved?.Cameras ?? cameras.Cast<CameraReference?>().ToList();
-            var targets = Tiles.Select((_, index) => index < slots.Count ? slots[index] : null).ToList();
-            var available = _groupCameras.Where(camera => _configuration.FindCamera(camera) is not null).ToArray();
-
-            AssignTiles(GroupCameraPlacement.Fill(targets, available, _emptySlots));
-            OnPropertyChanged(nameof(SelectedCamera));
-            FillGroupSlots();
-
-            SelectedTile = Tiles.FirstOrDefault();
-        }
-        catch (Exception exception)
-        {
-            DeviceOperationErrors.Report("Restoring group view", exception);
-        }
-        finally
-        {
-            if (version == _groupVersion)
-            {
-                _restoringGroup = false;
-            }
-        }
-    }
-
     /// <summary>
     /// Forgets the remembered split and camera placement of a group. A group shown at the moment
     /// is rearranged at once: its cameras fill the current split in the group's order.
@@ -561,6 +482,85 @@ public sealed partial class LiveViewViewModel : ViewModelBase, ITileHost, IDispo
         OnPropertyChanged(nameof(SelectedCamera));
     }
 
+    internal async Task ShowGroupAsync(string key, IReadOnlyList<CameraReference> cameras)
+    {
+        RememberSavedView();
+
+        ActiveSavedViewId = null;
+
+        if (_isShutDown || (ActiveGroup == key && _restoringGroup))
+        {
+            return;
+        }
+
+        if (ActiveGroup == key)
+        {
+            _groupCameras = cameras.ToArray();
+
+            await CheckGroupLayoutAsync();
+
+            if (_isShutDown || ActiveGroup != key)
+            {
+                return;
+            }
+
+            FillGroupSlots();
+
+            return;
+        }
+
+        RememberGroup();
+
+        var version = ++_groupVersion;
+        _restoringGroup = true;
+        ActiveGroup = key;
+        _groupCameras = cameras.ToArray();
+        var saved = _configuration.Current.GroupLiveViews.GetValueOrDefault(key)?.Copy();
+
+        try
+        {
+            // Invalidate old openings and clear their pictures before changing the grid geometry.
+            ClearTiles();
+
+            _emptySlots = saved?.EmptySlots.ToHashSet() ?? new();
+            MaximizedTile = null;
+
+            if (saved is not null)
+            {
+                SelectedLayout = GridLayoutOption.Find(saved.LayoutId, saved.LayoutCount);
+            }
+
+            await CheckGroupLayoutAsync();
+            await _layoutChange;
+
+            if (_isShutDown || version != _groupVersion)
+            {
+                return;
+            }
+
+            var slots = saved?.Cameras ?? cameras.Cast<CameraReference?>().ToList();
+            var targets = Tiles.Select((_, index) => index < slots.Count ? slots[index] : null).ToList();
+            var available = _groupCameras.Where(camera => _configuration.FindCamera(camera) is not null).ToArray();
+
+            AssignTiles(GroupCameraPlacement.Fill(targets, available, _emptySlots));
+            OnPropertyChanged(nameof(SelectedCamera));
+            FillGroupSlots();
+
+            SelectedTile = Tiles.FirstOrDefault();
+        }
+        catch (Exception exception)
+        {
+            DeviceOperationErrors.Report("Restoring group view", exception);
+        }
+        finally
+        {
+            if (version == _groupVersion)
+            {
+                _restoringGroup = false;
+            }
+        }
+    }
+
     [RelayCommand]
     private void ShowVideoOnly()
     {
@@ -838,6 +838,7 @@ public sealed partial class LiveViewViewModel : ViewModelBase, ITileHost, IDispo
     {
         foreach (var tile in Tiles)
         {
+            tile.IsZoomEnabled = Tiles.Count == 1 || ReferenceEquals(tile, MaximizedTile);
             tile.IsVisibleInGrid = _isPageActive && (MaximizedTile is null || ReferenceEquals(tile, MaximizedTile));
         }
     }
@@ -1086,6 +1087,7 @@ public sealed partial class LiveViewViewModel : ViewModelBase, ITileHost, IDispo
                 });
             }
 
+            UpdateTileVisibility();
             Rows = layout.Rows;
             Columns = layout.Columns;
             SelectedTile ??= Tiles.FirstOrDefault();

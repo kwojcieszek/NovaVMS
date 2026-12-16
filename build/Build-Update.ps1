@@ -65,7 +65,9 @@ try {
                 $relative = $file.FullName.Substring($prefix.Length).Replace('\', '/')
                 $parts = $relative.Split('/')
                 $directories = if ($parts.Length -gt 1) { $parts[0..($parts.Length - 2)] } else { @() }
-                if (@($directories | Where-Object { $_ -in $excludedDirectories }).Count -gt 0 `
+                # Older installations have no ONNX runtime. Include only its native dependencies.
+                $isOnnxRuntime = $relative -match '^runtimes/win-(x64|arm64)/native/(onnxruntime(_providers_shared)?|DirectML)\.dll$'
+                if ((-not $isOnnxRuntime -and @($directories | Where-Object { $_ -in $excludedDirectories }).Count -gt 0) `
                         -or $file.Name -in $excludedFiles -or $file.Extension -eq '.pdb') { continue }
                 $entryName = $relative
                 [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file.FullName, $entryName,
@@ -88,7 +90,7 @@ try {
     Write-Host "AnyCPU update ZIP: $package"
     Write-Host "Manifest:          $manifestPath"
     Write-Host 'Single AnyCPU build; requires an installed .NET 10 runtime and matching native dependencies.'
-    Write-Host 'Excluded directories: hcnetsdk, libvlc, runtimes (at every level).'
+    Write-Host 'Excluded directories: hcnetsdk, libvlc, runtimes (except native ONNX dependencies).'
 }
 finally {
     # Only remove the unique temporary directory created by this invocation.

@@ -1,8 +1,10 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:NovaVMS.App.ViewModels"
+             xmlns:models="using:NovaVMS.App.Models"
              xmlns:l="using:NovaVMS.App.Localization"
-             xmlns:vlc="clr-namespace:LibVLCSharp.Avalonia;assembly=LibVLCSharp.Avalonia"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:views="using:NovaVMS.App.Views"
              x:Class="NovaVMS.App.Views.VideoTileView"
              x:DataType="vm:VideoTileViewModel">
 
@@ -14,7 +16,7 @@
               DragDrop.AllowDrop="True"
               IsVisible="{Binding ShowTitle}"
               Command="{Binding SelectCommand}"
-              ToolTip.Tip="{Binding ErrorDetails}">
+              ToolTip.Tip="{Binding HeaderTip}">
         <DockPanel>
           <TextBlock DockPanel.Dock="Right"
                      Classes="muted"
@@ -29,10 +31,13 @@
            the live picture and swap native stacking order only after its first frames are rendered. -->
       <Panel x:Name="VideoHost">
         <!-- Both players share one stable tile overlay. Stream handovers never show another window. -->
-        <vlc:VideoView x:Name="Video" MediaPlayer="{Binding PrimaryPlayer}" IsVisible="{Binding IsPrimaryViewVisible}" />
-        <vlc:VideoView x:Name="SecondaryVideo" MediaPlayer="{Binding SecondaryPlayer}" IsVisible="{Binding IsSecondaryViewVisible}" />
+        <views:TileVideoView x:Name="Video" MediaPlayer="{Binding PrimaryPlayer}" IsVisible="{Binding IsPrimaryViewVisible}" />
+        <views:TileVideoView x:Name="SecondaryVideo" MediaPlayer="{Binding SecondaryPlayer}" IsVisible="{Binding IsSecondaryViewVisible}" />
         <!-- Moved into the tile's owned overlay window by the view constructor. -->
         <Panel x:Name="VideoOverlay" Background="#01000000" DragDrop.AllowDrop="True">
+          <Panel x:Name="FilteredSurface" Background="Black" IsVisible="False" IsHitTestVisible="False">
+            <Image x:Name="FilteredImage" Stretch="Fill" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Panel>
           <Border Background="Black" IsVisible="{Binding IsVideoCovered}" IsHitTestVisible="False" />
           <Path Classes="loadingSpinner" Data="M 12,2 A 10,10 0 1 1 2,12"
                 Width="24" Height="24" Stretch="Uniform" Stroke="#BFFFFFFF" StrokeThickness="2"
@@ -53,6 +58,95 @@
           <TextBlock Classes="overlayText"
                      Text="{Binding OverlayText}"
                      IsVisible="{Binding IsOverlayTextVisible}" />
+          <Panel IsVisible="{Binding CanZoom}">
+            <StackPanel x:Name="ZoomControls" Spacing="4" Margin="6"
+                        IsVisible="{Binding IsZoomed}" HorizontalAlignment="Right" VerticalAlignment="Top">
+              <StackPanel.Styles>
+                <Style Selector="StackPanel.compact TextBlock.modelName">
+                  <Setter Property="IsVisible" Value="False" />
+                </Style>
+                <Style Selector="Button">
+                  <Setter Property="Background" Value="Transparent" />
+                  <Setter Property="Foreground" Value="White" />
+                  <Setter Property="Padding" Value="5" />
+                  <Setter Property="MinWidth" Value="32" />
+                  <Setter Property="FontSize" Value="12" />
+                  <Setter Property="Height" Value="32" />
+                  <Setter Property="HorizontalContentAlignment" Value="Center" />
+                </Style>
+                <Style Selector="Border.tools">
+                  <Setter Property="Padding" Value="3" />
+                  <Setter Property="Margin" Value="2" />
+                  <Setter Property="CornerRadius" Value="6" />
+                  <Setter Property="Background" Value="#E6101418" />
+                </Style>
+                <Style Selector="Button.selected">
+                  <Setter Property="Background" Value="#FF126C99" />
+                  <Setter Property="BorderBrush" Value="#FF8CDBFF" />
+                </Style>
+              </StackPanel.Styles>
+              <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Border Classes="tools">
+                  <StackPanel Orientation="Horizontal" Spacing="2">
+                    <Button x:Name="ZoomInButton" Command="{Binding ZoomInCommand}"
+                            ToolTip.Tip="{l:Tr Tile_ZoomIn}" AutomationProperties.Name="{l:Tr Tile_ZoomIn}">
+                      <mi:MaterialIcon Kind="MagnifyPlusOutline" Width="20" Height="20" />
+                    </Button>
+                    <Button x:Name="ZoomOutButton" Command="{Binding ZoomOutCommand}"
+                            ToolTip.Tip="{l:Tr Tile_ZoomOut}" AutomationProperties.Name="{l:Tr Tile_ZoomOut}">
+                      <mi:MaterialIcon Kind="MagnifyMinusOutline" Width="20" Height="20" />
+                    </Button>
+                    <Button x:Name="ResetZoomButton" Command="{Binding ResetZoomCommand}" Content="1×" FontSize="12"
+                            ToolTip.Tip="{l:Tr Tile_ResetZoom}" AutomationProperties.Name="{l:Tr Tile_ResetZoom}" />
+                  </StackPanel>
+                </Border>
+                <Border Classes="tools">
+                  <StackPanel Orientation="Horizontal" Spacing="2">
+                    <Button x:Name="LaplacianButton" Classes.selected="{Binding IsLaplacian}"
+                            Command="{Binding ToggleZoomEffectCommand}" CommandParameter="{x:Static models:ZoomEffect.Laplacian}"
+                            ToolTip.Tip="{l:Tr Tile_Laplacian}" AutomationProperties.Name="{l:Tr Tile_Laplacian}">
+                      <mi:MaterialIcon Kind="Contrast" Width="20" Height="20" />
+                    </Button>
+                    <Button x:Name="UnsharpMaskButton" Classes.selected="{Binding IsUnsharpMask}"
+                            Command="{Binding ToggleZoomEffectCommand}" CommandParameter="{x:Static models:ZoomEffect.UnsharpMask}"
+                            ToolTip.Tip="{l:Tr Tile_UnsharpMask}" AutomationProperties.Name="{l:Tr Tile_UnsharpMask}">
+                      <mi:MaterialIcon Kind="LayersOutline" Width="20" Height="20" />
+                    </Button>
+                    <Button x:Name="ThresholdButton" Classes.selected="{Binding IsThreshold}"
+                            Command="{Binding ToggleZoomEffectCommand}" CommandParameter="{x:Static models:ZoomEffect.Threshold}"
+                            ToolTip.Tip="{l:Tr Tile_Threshold}" AutomationProperties.Name="{l:Tr Tile_Threshold}">
+                      <mi:MaterialIcon Kind="TuneVariant" Width="20" Height="20" />
+                    </Button>
+                  </StackPanel>
+                </Border>
+                <Border Classes="tools">
+                  <StackPanel Orientation="Horizontal" Spacing="2">
+                    <TextBlock Text="AI" Foreground="#8CDBFF" FontWeight="SemiBold" FontSize="12"
+                               Margin="6,0,4,0" VerticalAlignment="Center" />
+                    <Button x:Name="FsrcnnButton" Classes.selected="{Binding IsFsrcnn}"
+                            Command="{Binding ToggleZoomEffectCommand}" CommandParameter="{x:Static models:ZoomEffect.Fsrcnn}"
+                            ToolTip.Tip="{l:Tr Tile_Fsrcnn}" AutomationProperties.Name="{l:Tr Tile_Fsrcnn}">
+                      <StackPanel Orientation="Horizontal" Spacing="4">
+                        <mi:MaterialIcon Kind="FlashOutline" Width="18" Height="18" />
+                        <TextBlock Classes="modelName" Text="FSRCNN ×2" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                </Border>
+              </WrapPanel>
+              <Border Classes="tools" IsVisible="{Binding IsAiLoading}" HorizontalAlignment="Right">
+                <TextBlock Text="{l:Tr Tile_AiLoading}" Foreground="White" Margin="5,1" FontSize="12" />
+              </Border>
+              <Border Classes="tools" IsVisible="{Binding IsAiUnavailable}" HorizontalAlignment="Right">
+                <TextBlock Text="{l:Tr Tile_AiUnavailable}" Foreground="White" Margin="5,1" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+            </StackPanel>
+            <Canvas IsHitTestVisible="False">
+              <Border x:Name="ZoomSelection" IsVisible="False" BorderBrush="#CC000000" BorderThickness="1">
+                <Border Background="#332DABFF" BorderBrush="White" BorderThickness="2" />
+              </Border>
+            </Canvas>
+          </Panel>
         </Panel>
       </Panel>
     </DockPanel>

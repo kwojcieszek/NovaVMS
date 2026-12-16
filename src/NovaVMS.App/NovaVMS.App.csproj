@@ -20,6 +20,9 @@
   <ItemGroup>
     <InternalsVisibleTo Include="NovaVMS.App.Tests" />
     <AvaloniaResource Include="Assets\**" />
+    <Content Include="SuperResolution\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" Condition="'$(NovaTargetsWindows)' == 'true'" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.24.4" Condition="'$(NovaTargetsWindows)' != 'true'" />
   </ItemGroup>
 
   <ItemGroup>

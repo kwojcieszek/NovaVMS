@@ -24,8 +24,13 @@ internal static class NativeVideoSurfaceOrder
 
         // Put only the other surface behind the selected one. Do not move either
         // surface, change visibility, activate a window or disturb other tiles.
-        return SetWindowPos(backHolder, frontHolder, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+        const uint nextWindow = 2; // GW_HWNDNEXT
+        return GetWindow(frontHolder, nextWindow) == backHolder
+            || SetWindowPos(backHolder, frontHolder, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
     }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern IntPtr GetParent(IntPtr hwnd);
