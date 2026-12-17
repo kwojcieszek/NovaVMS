@@ -34,6 +34,7 @@ public sealed partial class PlaybackWorkspaceViewModel : ViewModelBase, IDisposa
     private bool _opening;
     private bool _shutdown;
     private bool _explicitSelection;
+    private bool _autoPaused;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Columns))]
@@ -240,6 +241,19 @@ public sealed partial class PlaybackWorkspaceViewModel : ViewModelBase, IDisposa
     public void Dispose()
     {
         _disposal ??= DisposeCoreAsync();
+    }
+
+    internal void SetIdle(bool idle)
+    {
+        // The next timer tick retries if a previous pause is still reaching the players.
+        if (_shutdown || !TogglePauseCommand.CanExecute(null) || (idle ? IsPaused : !_autoPaused))
+        {
+            return;
+        }
+
+        TogglePauseCommand.Execute(null);
+
+        _autoPaused = idle;
     }
 
     private void AddTile()
@@ -545,13 +559,22 @@ public sealed partial class PlaybackWorkspaceViewModel : ViewModelBase, IDisposa
             TimelinePosition = seconds;
             _anchor = seconds;
 
-            await Task.WhenAll(tiles.Where(tile => tile.Playback.IsPlaying)
-                .Select(tile => tile.Playback.SetSynchronizedPauseAsync(IsPaused)));
+            // Input or the idle timer can change the requested state while players are syncing.
+            bool paused;
 
-            if (_shutdown || version != _version)
+            do
             {
-                return;
+                paused = IsPaused;
+
+                await Task.WhenAll(tiles.Where(tile => tile.Playback.IsPlaying)
+                    .Select(tile => tile.Playback.SetSynchronizedPauseAsync(paused)));
+
+                if (_shutdown || version != _version)
+                {
+                    return;
+                }
             }
+            while (paused != IsPaused);
 
             _clock.Restart();
 
@@ -593,6 +616,7 @@ public sealed partial class PlaybackWorkspaceViewModel : ViewModelBase, IDisposa
             return;
         }
 
+        _autoPaused = false;
         IsPaused = !IsPaused;
 
         if (IsPaused)
@@ -629,6 +653,7 @@ public sealed partial class PlaybackWorkspaceViewModel : ViewModelBase, IDisposa
         _failedTiles.Clear();
 
         IsPlaying = false;
+        _autoPaused = false;
         IsPaused = false;
         StatusText = Localizer.Text("Playback_Stopped");
     }

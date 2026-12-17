@@ -20,6 +20,32 @@ namespace NovaVMS.App.Tests;
 public sealed class MultiCameraPlaybackTests
 {
     [AvaloniaFact]
+    public async Task ActivityResumesOnlyAutomaticallyPausedRecordings()
+    {
+        await using var scene = await Scene.CreateAsync(2);
+        var workspace = scene.Workspace;
+
+        await workspace.SeekCommand.ExecuteAsync(3600d);
+
+        workspace.SetIdle(true);
+        await workspace.TogglePauseCommand.ExecutionTask!;
+
+        Assert.All(workspace.Tiles, tile => Assert.True(tile.Playback.IsPaused));
+
+        workspace.SetIdle(false);
+        await workspace.TogglePauseCommand.ExecutionTask!;
+
+        Assert.All(workspace.Tiles, tile => Assert.False(tile.Playback.IsPaused));
+
+        await workspace.TogglePauseCommand.ExecuteAsync(null);
+
+        workspace.SetIdle(true);
+        workspace.SetIdle(false);
+
+        Assert.True(workspace.IsPaused);
+    }
+
+    [AvaloniaFact]
     public async Task ResetWindowsRestoresOneEmptyTileAndPreventsPendingRecordingsFromReappearing()
     {
         await using var scene = await Scene.CreateAsync(8);

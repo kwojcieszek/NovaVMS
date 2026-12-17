@@ -20,6 +20,42 @@ namespace NovaVMS.App.Tests;
 [Collection("Tile attachment")]
 public sealed class VideoTilePointerTests
 {
+    [AvaloniaFact]
+    public async Task IdleResumeRestoresMaximizedCameraAndRespectsManualPause()
+    {
+        await using var scene = await Scene.CreateAsync();
+        var live = scene.Live;
+        var tile = live.Tiles[0];
+
+        await StartVideoAsync(tile);
+
+        var camera = tile.Camera;
+
+        live.ToggleMaximize(tile);
+        live.SetIdle(true);
+
+        Assert.True(live.IsPaused);
+        Assert.All(live.Tiles, item => Assert.False(item.IsVisibleInGrid));
+
+        live.SetIdle(false);
+
+        Assert.False(live.IsPaused);
+        Assert.Same(tile, Assert.Single(live.Tiles, item => item.IsVisibleInGrid));
+        Assert.Same(camera, tile.Camera);
+
+        await WaitUntilAsync(() => !tile.IsVideoCovered && tile.PrimaryPlayer!.Time > 0);
+
+        live.TogglePauseCommand.Execute(null);
+        live.SetIdle(true);
+        live.SetIdle(false);
+
+        Assert.True(live.IsPaused);
+
+        live.TogglePauseCommand.Execute(null);
+
+        Assert.False(live.IsPaused);
+    }
+
     [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]

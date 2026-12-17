@@ -22,6 +22,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private static readonly TimeSpan ConnectionShutdownTimeout = TimeSpan.FromSeconds(10);
 
     private readonly ConfigurationService _configuration;
+    private readonly AutoPauseController _autoPause = new();
     private readonly DeviceSyncService _sync;
     private readonly IDeviceReachability _reachability;
     private Task _availabilityMonitor = Task.CompletedTask;
@@ -157,6 +158,40 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         await Task.WhenAny(_settingsSync.FlushAsync(), Task.Delay(SettingsUploadShutdownTimeout));
 
         return released;
+    }
+
+    internal void UpdateInactivity(TimeSpan elapsed)
+    {
+        ApplyAutoPause(_autoPause.OnTick(_configuration.Current.Settings, elapsed));
+    }
+
+    internal void OnActivity(double mouseDistance, bool keyPressed)
+    {
+        ApplyAutoPause(_autoPause.OnActivity(_configuration.Current.Settings, mouseDistance, keyPressed));
+    }
+
+    private void ApplyAutoPause(AutoPauseAction action)
+    {
+        if (action == AutoPauseAction.None)
+        {
+            return;
+        }
+
+        if (IsLivePage)
+        {
+            Live.SetIdle(action == AutoPauseAction.Pause);
+        }
+        else if (IsPlaybackPage)
+        {
+            Playback.SetIdle(action == AutoPauseAction.Pause);
+
+            if (action == AutoPauseAction.Resume && Playback.IsPaused && Playback.TogglePauseCommand.IsRunning)
+            {
+                return;
+            }
+        }
+
+        _autoPause.ResumeHandled();
     }
 
     private static async Task<bool> WaitForConnectionsAsync(Task connections)

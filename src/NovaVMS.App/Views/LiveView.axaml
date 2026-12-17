@@ -43,6 +43,12 @@
           </Button>
         </StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="2">
+          <Button Classes="toolbar" Command="{Binding TogglePauseCommand}" ToolTip.Tip="{l:Tr Live_PauseTip}">
+            <Panel>
+              <mi:MaterialIcon Kind="Pause" IsVisible="{Binding !IsPaused}" />
+              <mi:MaterialIcon Kind="Play" IsVisible="{Binding IsPaused}" />
+            </Panel>
+          </Button>
           <Button Classes="toolbar"
                   Command="{Binding ToggleAudioCommand}"
                   ToolTip.Tip="{l:Tr Live_AudioTip}">
@@ -66,26 +72,32 @@
       </DockPanel>
     </Border>
 
-    <!-- Tile grid -->
-    <ItemsControl Classes="tileGrid" ItemsSource="{Binding Tiles}" Background="{DynamicResource NovaWindowBackground}">
-      <ItemsControl.ItemsPanel>
-        <ItemsPanelTemplate>
-          <views:VideoLayoutPanel x:DataType="vm:LiveViewViewModel" Layout="{Binding SelectedLayout}" IsMaximized="{Binding IsMaximized}" />
-        </ItemsPanelTemplate>
-      </ItemsControl.ItemsPanel>
-      <ItemsControl.Styles>
-        <!-- While a tile is maximized the other tiles are hidden and their streams are stopped until restored.
-             Selectors use the logical tree, where the item containers are children of the ItemsControl. -->
-        <Style Selector="ItemsControl.tileGrid > ContentPresenter" x:DataType="vm:VideoTileViewModel">
-          <Setter Property="IsVisible" Value="{Binding IsVisibleInGrid}" />
-        </Style>
-      </ItemsControl.Styles>
-      <ItemsControl.ItemTemplate>
-        <DataTemplate x:DataType="vm:VideoTileViewModel">
-          <views:VideoTileView />
-        </DataTemplate>
-      </ItemsControl.ItemTemplate>
-    </ItemsControl>
+    <Grid>
+      <!-- Tile grid -->
+      <ItemsControl Classes="tileGrid" IsVisible="{Binding !IsPaused}" ItemsSource="{Binding Tiles}" Background="{DynamicResource NovaWindowBackground}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <views:VideoLayoutPanel x:DataType="vm:LiveViewViewModel" Layout="{Binding SelectedLayout}" IsMaximized="{Binding IsMaximized}" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.Styles>
+          <!-- While a tile is maximized the other tiles are hidden and their streams are stopped until restored.
+               Selectors use the logical tree, where the item containers are children of the ItemsControl. -->
+          <Style Selector="ItemsControl.tileGrid > ContentPresenter" x:DataType="vm:VideoTileViewModel">
+            <Setter Property="IsVisible" Value="{Binding IsVisibleInGrid}" />
+          </Style>
+        </ItemsControl.Styles>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:VideoTileViewModel">
+            <views:VideoTileView />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Button IsVisible="{Binding IsPaused}" HorizontalAlignment="Center" VerticalAlignment="Center"
+              Command="{Binding TogglePauseCommand}">
+        <mi:MaterialIconText Kind="Play" Text="{l:Tr Live_Resume}" />
+      </Button>
+    </Grid>
 
   </DockPanel>
 </UserControl>

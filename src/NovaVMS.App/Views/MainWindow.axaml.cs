@@ -1,8 +1,10 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using NovaVMS.App.Models;
 using NovaVMS.App.Services;
@@ -25,6 +27,10 @@ public partial class MainWindow : Window
     private bool _initialized;
     private bool _shutdownStarted;
     private bool _canClose;
+    private PixelPoint? _lastMousePosition;
+    private readonly Stopwatch _inactivity = new();
+    private readonly DispatcherTimer _idleTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly List<IDisposable> _inputHandlers = [];
 
     public MainWindow()
     {
@@ -57,6 +63,15 @@ public partial class MainWindow : Window
         }
 
         _shutdownStarted = true;
+        _idleTimer.Stop();
+
+        foreach (var handler in _inputHandlers)
+        {
+            handler.Dispose();
+        }
+
+        _inputHandlers.Clear();
+
         // Releasing streams and devices can take several seconds; tell the user the application is closing.
         var progress = new BusyWindow("Shutdown_Title", "Shutdown_Message")
         {
@@ -114,6 +129,15 @@ public partial class MainWindow : Window
         {
             _initialized = true;
 
+            // Video overlays and dialogs have separate input roots.
+            _inputHandlers.Add(PointerMovedEvent.AddClassHandler<Window>(OnActivity, RoutingStrategies.Tunnel, true));
+            _inputHandlers.Add(PointerPressedEvent.AddClassHandler<Window>(OnActivity, RoutingStrategies.Tunnel, true));
+            _inputHandlers.Add(PointerWheelChangedEvent.AddClassHandler<Window>(OnActivity, RoutingStrategies.Tunnel, true));
+            _inputHandlers.Add(KeyDownEvent.AddClassHandler<Window>(OnActivity, RoutingStrategies.Tunnel, true));
+            _inactivity.Start();
+            _idleTimer.Tick += OnIdleTick;
+            _idleTimer.Start();
+
             viewModel.InitializeCommand.Execute(null);
         }
     }
@@ -168,6 +192,69 @@ public partial class MainWindow : Window
         await disposal;
 
         return true;
+    }
+
+    private static bool IsMouseMove(RoutedEventArgs args)
+    {
+        return args.RoutedEvent == PointerMovedEvent && args is PointerEventArgs { Pointer.Type: PointerType.Mouse };
+    }
+
+    private void OnActivity(Window window, RoutedEventArgs args)
+    {
+        var mouseDistance = MeasureMouseMove(window, args);
+
+        // A still mouse also raises moves when the content or a window under it changes, e.g. during playback.
+        if (IsMouseMove(args) && mouseDistance <= 0)
+        {
+            return;
+        }
+
+        _inactivity.Restart();
+
+        if (DataContext is not MainWindowViewModel model || (!model.Live.IsPaused && !model.Playback.IsPaused))
+        {
+            return;
+        }
+
+        // Let the button handle its own activation so a click cannot toggle pause twice.
+        if ((args.RoutedEvent == PointerMovedEvent || args is KeyEventArgs { Key: Key.Enter or Key.Space })
+            && args.Source is Visual source
+            && (source as Button ?? source.FindAncestorOfType<Button>()) is { Command: { } command }
+            && (command == model.Live.TogglePauseCommand || command == model.Playback.TogglePauseCommand))
+        {
+            return;
+        }
+
+        model.OnActivity(mouseDistance, keyPressed: args is KeyEventArgs);
+    }
+
+    private double MeasureMouseMove(Window window, RoutedEventArgs args)
+    {
+        if (!IsMouseMove(args))
+        {
+            return 0;
+        }
+
+        var pointer = (PointerEventArgs)args;
+
+        // Screen coordinates, because the video overlays and dialogs are separate windows.
+        var position = window.PointToScreen(pointer.GetPosition(window));
+        var previous = _lastMousePosition ?? position;
+
+        _lastMousePosition = position;
+
+        double deltaX = position.X - previous.X;
+        double deltaY = position.Y - previous.Y;
+
+        return Math.Sqrt((deltaX * deltaX) + (deltaY * deltaY)) / window.RenderScaling;
+    }
+
+    private void OnIdleTick(object? sender, EventArgs args)
+    {
+        if (DataContext is MainWindowViewModel model)
+        {
+            model.UpdateInactivity(_inactivity.Elapsed);
+        }
     }
 
     private void OnLivePropertyChanged(object? sender, PropertyChangedEventArgs e)

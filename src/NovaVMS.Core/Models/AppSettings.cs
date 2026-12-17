@@ -63,6 +63,21 @@ public sealed class AppSettings
     /// </summary>
     public int HiddenTileReleaseSeconds { get; set; } = 30;
 
+    /// <summary>
+    /// Minutes without user input after which live view and recording playback are paused; 0 disables it.
+    /// </summary>
+    public int AutoPauseMinutes { get; set; }
+
+    /// <summary>
+    /// Whether mouse movement resumes live view or playback that was paused after inactivity.
+    /// </summary>
+    public bool ResumeOnMouseMove { get; set; } = true;
+
+    /// <summary>
+    /// Whether a key press resumes live view or playback that was paused after inactivity.
+    /// </summary>
+    public bool ResumeOnKeyDown { get; set; } = true;
+
     public bool ShowCameraSearch { get; set; } = true;
 
     /// <summary>

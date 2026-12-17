@@ -30,6 +30,8 @@ public sealed partial class LiveViewViewModel : ViewModelBase, ITileHost, IDispo
 
     private bool _isShutDown;
     private bool _isPageActive = true;
+    private bool _autoPaused;
+    private bool _isPaused;
     private readonly Dictionary<VideoTileViewModel, int> _pendingPlayRequests = new();
     private Task _layoutChange = Task.CompletedTask;
     private int _layoutVersion;
@@ -89,6 +91,8 @@ public sealed partial class LiveViewViewModel : ViewModelBase, ITileHost, IDispo
     public CameraReference? SelectedCamera => SelectedTile?.Camera;
 
     public bool IsMaximized => MaximizedTile is not null;
+
+    public bool IsPaused => _isPaused;
 
     public UserSessionService Session { get; }
 
@@ -561,6 +565,20 @@ public sealed partial class LiveViewViewModel : ViewModelBase, ITileHost, IDispo
         }
     }
 
+    internal void SetIdle(bool idle)
+    {
+        if (idle && _isPageActive && !IsPaused && Tiles.Any(tile => tile.Camera is not null))
+        {
+            _autoPaused = true;
+            SetPaused(true);
+        }
+        else if (!idle && _autoPaused)
+        {
+            _autoPaused = false;
+            SetPaused(false);
+        }
+    }
+
     [RelayCommand]
     private void ShowVideoOnly()
     {
@@ -839,7 +857,34 @@ public sealed partial class LiveViewViewModel : ViewModelBase, ITileHost, IDispo
         foreach (var tile in Tiles)
         {
             tile.IsZoomEnabled = Tiles.Count == 1 || ReferenceEquals(tile, MaximizedTile);
-            tile.IsVisibleInGrid = _isPageActive && (MaximizedTile is null || ReferenceEquals(tile, MaximizedTile));
+            tile.IsVisibleInGrid = _isPageActive && !IsPaused && (MaximizedTile is null || ReferenceEquals(tile, MaximizedTile));
+        }
+    }
+
+    [RelayCommand]
+    private void TogglePause()
+    {
+        _autoPaused = false;
+        SetPaused(!IsPaused);
+    }
+
+    private void SetPaused(bool paused)
+    {
+        if (_isShutDown || !SetProperty(ref _isPaused, paused, nameof(IsPaused)))
+        {
+            return;
+        }
+
+        UpdateTileVisibility();
+
+        if (!paused)
+        {
+            return;
+        }
+
+        foreach (var tile in Tiles)
+        {
+            tile.ReleaseHiddenStream();
         }
     }
 
@@ -1083,7 +1128,7 @@ public sealed partial class LiveViewViewModel : ViewModelBase, ITileHost, IDispo
                 {
                     ShowTitle = ShowTileTitles,
                     HiddenStreamTimeout = HiddenStreamTimeout,
-                    IsVisibleInGrid = _isPageActive
+                    IsVisibleInGrid = _isPageActive && !IsPaused
                 });
             }
 

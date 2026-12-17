@@ -30,6 +30,9 @@ public sealed partial class GeneralSettingsViewModel : ViewModelBase, IDisposabl
         nameof(MainStreamCachingMs),
         nameof(MainStreamMinimumHeight),
         nameof(HiddenTileReleaseSeconds),
+        nameof(AutoPauseMinutes),
+        nameof(ResumeOnMouseMove),
+        nameof(ResumeOnKeyDown),
         nameof(SubStreamMaxFrameRate),
         nameof(MainStreamMaxFrameRate),
         nameof(AutoCreateDeviceGroups),
@@ -83,6 +86,15 @@ public sealed partial class GeneralSettingsViewModel : ViewModelBase, IDisposabl
 
     [ObservableProperty]
     private decimal? _hiddenTileReleaseSeconds;
+
+    [ObservableProperty]
+    private decimal? _autoPauseMinutes;
+
+    [ObservableProperty]
+    private bool _resumeOnMouseMove;
+
+    [ObservableProperty]
+    private bool _resumeOnKeyDown;
 
     [ObservableProperty]
     private decimal? _subStreamMaxFrameRate;
@@ -161,6 +173,10 @@ public sealed partial class GeneralSettingsViewModel : ViewModelBase, IDisposabl
 
     public decimal MaximumHiddenTileRelease => GeneralSettingsLimits.MaxHiddenTileReleaseSeconds;
 
+    public decimal MinimumAutoPause => GeneralSettingsLimits.MinAutoPauseMinutes;
+
+    public decimal MaximumAutoPause => GeneralSettingsLimits.MaxAutoPauseMinutes;
+
     public decimal MinimumFrameRate => GeneralSettingsLimits.MinFrameRate;
 
     public decimal MaximumFrameRate => GeneralSettingsLimits.MaxFrameRate;
@@ -190,6 +206,9 @@ public sealed partial class GeneralSettingsViewModel : ViewModelBase, IDisposabl
         _mainStreamCachingMs = settings.MainStreamCachingMs;
         _mainStreamMinimumHeight = settings.MainStreamMinimumHeight;
         _hiddenTileReleaseSeconds = settings.HiddenTileReleaseSeconds;
+        _autoPauseMinutes = settings.AutoPauseMinutes;
+        _resumeOnMouseMove = settings.ResumeOnMouseMove;
+        _resumeOnKeyDown = settings.ResumeOnKeyDown;
         _subStreamMaxFrameRate = settings.SubStreamMaxFrameRate;
         _mainStreamMaxFrameRate = settings.MainStreamMaxFrameRate;
         _autoCreateDeviceGroups = settings.AutoCreateDeviceGroups;
@@ -341,6 +360,9 @@ public sealed partial class GeneralSettingsViewModel : ViewModelBase, IDisposabl
         settings.MainStreamCachingMs = GeneralSettingsLimits.NetworkCaching(MainStreamCachingMs, settings.MainStreamCachingMs);
         settings.MainStreamMinimumHeight = (int)Math.Clamp(MainStreamMinimumHeight ?? settings.MainStreamMinimumHeight, 1, 16384);
         settings.HiddenTileReleaseSeconds = GeneralSettingsLimits.HiddenTileRelease(HiddenTileReleaseSeconds, settings.HiddenTileReleaseSeconds);
+        settings.AutoPauseMinutes = GeneralSettingsLimits.AutoPause(AutoPauseMinutes, settings.AutoPauseMinutes);
+        settings.ResumeOnMouseMove = ResumeOnMouseMove;
+        settings.ResumeOnKeyDown = ResumeOnKeyDown;
         settings.SubStreamMaxFrameRate = GeneralSettingsLimits.FrameRate(SubStreamMaxFrameRate, settings.SubStreamMaxFrameRate);
         settings.MainStreamMaxFrameRate = GeneralSettingsLimits.FrameRate(MainStreamMaxFrameRate, settings.MainStreamMaxFrameRate);
         settings.AutoCreateDeviceGroups = AutoCreateDeviceGroups;
@@ -474,6 +496,9 @@ public sealed partial class GeneralSettingsViewModel : ViewModelBase, IDisposabl
             MainStreamCachingMs = settings.MainStreamCachingMs;
             MainStreamMinimumHeight = settings.MainStreamMinimumHeight;
             HiddenTileReleaseSeconds = settings.HiddenTileReleaseSeconds;
+            AutoPauseMinutes = settings.AutoPauseMinutes;
+            ResumeOnMouseMove = settings.ResumeOnMouseMove;
+            ResumeOnKeyDown = settings.ResumeOnKeyDown;
             SubStreamMaxFrameRate = settings.SubStreamMaxFrameRate;
             MainStreamMaxFrameRate = settings.MainStreamMaxFrameRate;
             AutoCreateDeviceGroups = settings.AutoCreateDeviceGroups;

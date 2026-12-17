@@ -10,6 +10,8 @@ public static class GeneralSettingsLimits
     public const int MaxNetworkCachingMs = 5000;
     public const int MinHiddenTileReleaseSeconds = 0;
     public const int MaxHiddenTileReleaseSeconds = 3600;
+    public const int MinAutoPauseMinutes = 0;
+    public const int MaxAutoPauseMinutes = 1440;
     public const int MinFrameRate = 0;
     public const int MaxFrameRate = 60;
 
@@ -21,6 +23,11 @@ public static class GeneralSettingsLimits
     public static int HiddenTileRelease(decimal? value, int current)
     {
         return (int)Math.Clamp(value ?? current, MinHiddenTileReleaseSeconds, MaxHiddenTileReleaseSeconds);
+    }
+
+    public static int AutoPause(decimal? value, int current)
+    {
+        return (int)Math.Clamp(value ?? current, MinAutoPauseMinutes, MaxAutoPauseMinutes);
     }
 
     public static int FrameRate(decimal? value, int current)
